@@ -6,6 +6,6 @@ EditorBuildSettings:
   serializedVersion: 2
   m_Scenes:
   - enabled: 1
-    path: Assets/_Game/Scenes/Greybox_Runner.unity
-    guid: 62e976d0d09a72344a53f595cca98de1
+    path: Assets/_Game/Scenes/DevMap.unity
+    guid: 4f86f7ca42b219c439225e35b0493a59
   m_configObjects: {}

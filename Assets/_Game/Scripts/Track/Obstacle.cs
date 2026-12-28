@@ -4,8 +4,8 @@ using UnityEngine;
 namespace DeliveryDriver.Track
 {
     /// <summary>
-    /// Marks a collider as "hitting this head-on ends the run". Clipping it from the side
-    /// only knocks the player back to the lane they came from. Its top is walkable.
+    /// Marks a collider as "touching this ends the run": head-on or from the side.
+    /// Its top is walkable (land on it, ride along it).
     /// </summary>
     [RequireComponent(typeof(Collider))]
     public class Obstacle : MonoBehaviour

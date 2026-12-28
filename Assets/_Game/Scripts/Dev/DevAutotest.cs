@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using DeliveryDriver.Core;
@@ -9,17 +9,19 @@ using UnityEngine;
 namespace DeliveryDriver.Dev
 {
     /// <summary>
-    /// Headless-ish smoke test. Only runs when a build is launched with  -ddtest &lt;folder&gt;.
-    /// A bot drives the PlayerController through every theme, measures jump apex/airtime,
-    /// lane-change overshoot, slide, fast-fall, ramp climbing, punch and crash, writes
-    /// autotest.txt + screenshots into the folder, then quits.
+    /// Movement smoke test. Only runs when a build is launched with  -ddtest &lt;folder&gt;.
+    /// A bot drives the PlayerController through every map on flat road and measures jump
+    /// apex/airtime, lane-change overshoot, slide, fast-fall, punch, ramp climbing, side-swipe and
+    /// head-on crashes, then writes autotest.txt + screenshots into the folder and quits.
     /// </summary>
     public class DevAutotest : MonoBehaviour
     {
         private string folder;
         private readonly List<string> log = new List<string>();
-        private GreyboxRunTester tester;
+        private DevRunManager run;
         private PlayerController player;
+        private SegmentSpawner spawner;
+        private Material testMaterial;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -35,38 +37,52 @@ namespace DeliveryDriver.Dev
         }
 
         private void Log(string s) { log.Add(s); Debug.Log("[Autotest] " + s); }
-
         private void Shot(string name) => ScreenCapture.CaptureScreenshot(Path.Combine(folder, name + ".png"));
+
+        private TrackSegment Chunk(string name)
+        {
+            foreach (var p in spawner.SegmentPrefabs) if (p != null && p.name == name) return p;
+            return null;
+        }
 
         private IEnumerator Start()
         {
             Directory.CreateDirectory(folder);
             StartCoroutine(Watchdog());
             yield return null;
-            tester = FindAnyObjectByType<GreyboxRunTester>();
-            if (tester == null) { Log("FAIL no GreyboxRunTester"); Finish(); yield break; }
-            player = tester.Player;
-            tester.ObstaclesRoot.gameObject.SetActive(false);   // Movement tests on an empty road.
+            run = FindAnyObjectByType<DevRunManager>();
+            if (run == null) { Log("FAIL no DevRunManager"); Finish(); yield break; }
+            player = run.Player;
+            spawner = run.Spawner;
+            testMaterial = player.GetComponentInChildren<Renderer>().sharedMaterial;
+
+            spawner.DebugForce(Chunk("Easy_OpenRoad"));   // Movement tests on empty road.
+            spawner.Rebuild();
 
             yield return new WaitForSeconds(1f);
             Shot("01_start");
-            Log($"start pos {player.transform.position} grounded {player.IsGrounded} speed {tester.RunSpeed.CurrentSpeed:0.0}");
+            Log($"start pos {player.transform.position} grounded {player.IsGrounded} speed {player.ForwardSpeed:0.0} lane {player.CurrentLane}");
 
-            for (int i = 0; i < tester.Themes.Length; i++)
+            for (int i = 0; i < run.Themes.Length; i++)
             {
-                tester.ApplyTheme(i);
-                Log($"--- theme {i}: {tester.Themes[i].FullName}");
+                run.ApplyTheme(i);
+                Log($"--- map {i}: {run.Themes[i].FullName}  (jumpForce x{player.jumpForceMultiplier:0.00}, gravity x{player.gravityMultiplier:0.00}, laneDamping {player.laneDamping:0.00})");
                 yield return new WaitForSeconds(0.4f);
-                yield return JumpTest($"jump_theme{i}");
+                yield return JumpTest($"jump_map{i}");
                 yield return LaneTest();
                 yield return SlideTest(i);
                 yield return FastFallTest();
                 if (player.Modifiers.Has(ThemeAbility.Punch)) yield return PunchTest();
-                if (player.IsCrashed) yield break;   // PunchTest already called Finish().
+                if (player.IsCrashed) { Finish(); yield break; }
             }
 
-            tester.ApplyTheme(0);
+            run.ApplyTheme(0);
+            yield return DeliveryTest();
+            yield return ChoiceTunnelTest();
+            yield return SpeedLockTest();
+            run.ApplyTheme(0);
             yield return RampTest();
+            yield return SideHitTest();
             yield return CrashTest();
             Finish();
         }
@@ -132,66 +148,160 @@ namespace DeliveryDriver.Dev
 
         private IEnumerator PunchTest()
         {
-            bool canPunch = player.Modifiers.Has(ThemeAbility.Punch);
-            var barrier = SpawnWall(true, player.transform.position.z + 30f);
+            var barrier = SpawnBox(true, new Vector3(0f, 2.5f, player.transform.position.z + 30f), new Vector3(9.6f, 5f, 0.5f));
             yield return new WaitUntil(() => player.IsCrashed || barrier.transform.position.z - player.transform.position.z < 3.5f);
             player.RequestPunch();
             yield return new WaitForSeconds(0.6f);
-            Log($"punch (ability {(canPunch ? "ON" : "off")}): barrier broken {barrier.GetComponent<BreakableBarrier>().IsBroken}, crashed {player.IsCrashed}");
-            if (player.IsCrashed) { Finish(); yield break; }
+            Log($"punch: barrier broken {barrier.GetComponent<BreakableBarrier>().IsBroken}, crashed {player.IsCrashed}");
             Destroy(barrier);
+        }
+
+        /// <summary>
+        /// Every slot on: Easy_OpenRoad has packages in the right lane (z 6-12) and a right-side house
+        /// at z 28, so holding the right lane should collect 3 and deliver 1 per chunk.
+        /// </summary>
+        private IEnumerator DeliveryTest()
+        {
+            var carrier = player.GetComponent<DeliveryCarrier>();
+            if (carrier == null) { Log("delivery: FAIL no DeliveryCarrier on the player"); yield break; }
+            TrackSegment.DebugAllSlotsOn = true;
+            spawner.DebugForce(Chunk("Easy_OpenRoad"));
+            spawner.Rebuild();
+            player.RequestLaneChange(+1);
+            int startTips = carrier.deliveredTips, startCollected = carrier.packagesCollected;
+            int thrown = 0;
+            bool shot = false;
+            System.Action<DeliveryTarget> onThrow = _ => thrown++;
+            carrier.PackageThrown += onThrow;
+            float z0 = player.transform.position.z, t0 = Time.time;
+            while (player.transform.position.z < z0 + 130f && Time.time - t0 < 15f && !player.IsCrashed)
+            {
+                if (!shot && carrier.InFlight > 0 && thrown > 0) { yield return new WaitForSeconds(0.15f); Shot("delivery_throw"); shot = true; }
+                yield return null;
+            }
+            yield return new WaitForSeconds(0.6f);   // Let the last throw land.
+            carrier.PackageThrown -= onThrow;
+            Log($"delivery: collected {carrier.packagesCollected - startCollected}, thrown {thrown}, tips +{carrier.deliveredTips - startTips}, " +
+                $"carrying {carrier.carriedPackages}, score {carrier.score}, crashed {player.IsCrashed}");
+            carrier.AddPackages(5);
+            Log($"delivery: +5 test packages -> carrying {carrier.carriedPackages}");
+            carrier.AddPackages(-carrier.carriedPackages);
+            player.RequestLaneChange(-1);
+            TrackSegment.DebugAllSlotsOn = false;
+        }
+
+        /// <summary>Spawns a Choice Tunnel ahead and drives through the right-lane gate (Zero-G).</summary>
+        private IEnumerator ChoiceTunnelTest()
+        {
+            run.ApplyTheme(-1);
+            Log($"dev profile: theme {(player.CurrentTheme == null ? "none" : player.CurrentTheme.name)}, jumpForce x{player.jumpForceMultiplier:0.00}, index {run.ThemeIndex}");
+            spawner.DebugForce(Chunk("Easy_OpenRoad"));
+            bool spawned = run.SpawnChoiceTunnelNow();
+            player.RequestLaneChange(+1);
+            float t0 = Time.time;
+            bool shot = false;
+            while (run.ThemeIndex != 2 && Time.time - t0 < 8f && !player.IsCrashed)
+            {
+                var seg = spawner.CurrentSegment;
+                if (!shot && seg != null && seg.name == "Special_ChoiceTunnel") { yield return new WaitForSeconds(0.25f); Shot("choice_tunnel"); shot = true; }
+                yield return null;
+            }
+            Log($"choice tunnel: spawned {spawned}, map after the right gate = {run.ThemeIndex} ({(player.CurrentTheme != null ? player.CurrentTheme.displayName : "dev")}), took {Time.time - t0:0.0} s");
+            player.RequestLaneChange(-1);
+            yield return new WaitForSeconds(0.5f);
+        }
+
+        private IEnumerator SpeedLockTest()
+        {
+            player.SpeedLock = 42f;
+            yield return new WaitForSeconds(0.3f);
+            float locked = player.ForwardSpeed;
+            player.SpeedLock = 0f;
+            yield return null;
+            Log($"speed lock: {locked:0.0} m/s while locked, {player.ForwardSpeed:0.0} m/s after release");
         }
 
         private IEnumerator RampTest()
         {
-            float maxY = 0f, t0 = Time.time;
-            Log($"ramp test from z {player.transform.position.z:0}");
-            while (player.transform.position.z < 400f && Time.time - t0 < 40f)
+            spawner.DebugForce(Chunk("Medium_Overpass"));
+            spawner.Rebuild();
+            player.RequestLaneChange(-1);   // The overpass has a block in the middle lane.
+            float maxY = 0f, z0 = player.transform.position.z, t0 = Time.time;
+            bool shot = false;
+            while (player.transform.position.z < z0 + 240f && Time.time - t0 < 30f && !player.IsCrashed)
             {
-                if (player.transform.position.z > 300f) maxY = Mathf.Max(maxY, player.transform.position.y);
-                if (player.transform.position.z > 340f && player.transform.position.z < 341f) Shot("ramp_plateau");
+                maxY = Mathf.Max(maxY, player.transform.position.y);
+                if (!shot && player.transform.position.y > 1.9f) { Shot("ramp_platform"); shot = true; }
                 yield return null;
             }
-            Log($"ramp: max height on z 300-400 = {maxY:0.00} m (plateau is 2.5), crashed {player.IsCrashed}, z {player.transform.position.z:0}");
+            Log($"ramp: max height {maxY:0.00} m over the Medium_Overpass chunks (platform is 2.0), crashed {player.IsCrashed} ('{run.CrashReason}')");
+            spawner.DebugForce(Chunk("Easy_OpenRoad"));
+            player.RequestLaneChange(+1);
+            if (player.IsCrashed) player.Respawn(new Vector3(0f, 0.05f, player.transform.position.z + 2f), 0);
+            spawner.Rebuild();
+            yield return new WaitForSeconds(1f);
+        }
+
+        private IEnumerator SideHitTest()
+        {
+            yield return new WaitUntil(() => player.IsGrounded);
+            float z = player.transform.position.z;
+            var block = SpawnBox(false, new Vector3(player.LaneX(1), player.transform.position.y + 1.5f, z + 25f), new Vector3(2.6f, 3f, 30f));
+            yield return new WaitUntil(() => player.IsCrashed || player.transform.position.z > z + 16f);
+            player.RequestLaneChange(+1);
+            yield return new WaitUntil(() => player.IsCrashed);
+            yield return new WaitForSeconds(0.25f);
+            var vb0 = GameObject.Find("VisualRoot")?.GetComponent<Rigidbody>();
+            if (vb0 != null) Log($"  wipeout body 0.25 s after crash: speed {vb0.linearVelocity.magnitude:0.0} m/s, height {vb0.position.y:0.00} m");
+            yield return new WaitForSeconds(0.35f);
+            Log($"side hit: crashed {player.IsCrashed}, reason '{run.CrashReason}'");
+            Shot("side_hit_wipeout");
+            yield return new WaitForSeconds(0.3f);
+            Destroy(block);
+            player.Respawn(new Vector3(0f, 0.05f, player.transform.position.z + 2f), 0);
+            player.BeginRun();
+            yield return new WaitForSeconds(0.5f);
         }
 
         private IEnumerator CrashTest()
         {
-            tester.ApplyTheme(1);   // No punch on ice.
-            var wall = SpawnWall(true, player.transform.position.z + 30f);
+            run.ApplyTheme(1);   // No punch on ice.
+            var wall = SpawnBox(true, new Vector3(0f, 2.5f, player.transform.position.z + 30f), new Vector3(9.6f, 5f, 0.5f));
             yield return new WaitUntil(() => player.IsCrashed || wall.transform.position.z < player.transform.position.z - 2f);
             player.RequestPunch();
             yield return new WaitForSeconds(0.5f);
-            Log($"crash test (ice, punch disabled): crashed {player.IsCrashed}, reason '{tester.CrashReason}'");
-            yield return new WaitForSeconds(0.3f);
-            Shot("crash");
+            Log($"head-on crash (ice, punch disabled): crashed {player.IsCrashed}, state {player.State}, reason '{run.CrashReason}'");
+            yield return new WaitForSeconds(0.4f);
+            var visual = GameObject.Find("VisualRoot");   // Detached from the player on a crash.
+            var body = visual != null ? visual.GetComponent<Rigidbody>() : null;
+            Shot("crash_wipeout");
+            Log($"wipeout body flung: {(body == null ? "no body" : $"{Vector3.Distance(body.position, player.transform.position):0.0} m from the player")}");
             yield return new WaitForSeconds(0.3f);
         }
 
-        private GameObject SpawnWall(bool breakable, float z)
+        private GameObject SpawnBox(bool breakable, Vector3 pos, Vector3 size)
         {
             var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            go.name = "TestWall";
+            go.name = breakable ? "TestWall" : "TestBlock";
             go.layer = LayerMask.NameToLayer("Obstacle");
-            go.transform.position = new Vector3(0f, player.transform.position.y + 2.5f, z);
-            go.transform.localScale = new Vector3(8f, 5f, 0.5f);
-            if (tester.AllObstacles.Length > 0)   // Reuse a track material (the default one renders magenta in URP builds).
-                go.GetComponent<Renderer>().sharedMaterial = tester.AllObstacles[0].GetComponent<Renderer>().sharedMaterial;
+            go.transform.position = pos;
+            go.transform.localScale = size;
+            go.GetComponent<Renderer>().sharedMaterial = testMaterial;   // The default material renders magenta in URP builds.
             if (breakable) go.AddComponent<BreakableBarrier>(); else go.AddComponent<Obstacle>();
             return go;
         }
 
         private void Finish()
         {
-            Log($"SPEED at end {tester.RunSpeed.CurrentSpeed:0.0} m/s after {tester.RunSpeed.Elapsed:0.0} s");
+            Log($"SPEED at end {player.ForwardSpeed:0.0} m/s, distance {player.Distance:0} m");
             File.WriteAllLines(Path.Combine(folder, "autotest.txt"), log);
             StartCoroutine(QuitSoon());
         }
 
         private IEnumerator Watchdog()
         {
-            yield return new WaitForSecondsRealtime(110f);
-            Log("FAIL watchdog: test took over 110 s");
+            yield return new WaitForSecondsRealtime(220f);
+            Log("FAIL watchdog: test took over 220 s");
             Finish();
         }
 

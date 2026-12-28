@@ -6,72 +6,126 @@ A satirical 3-lane endless runner in Unity 6000.7.1f1 with URP. You play a dead-
 
 | Step | State |
 |---|---|
-| Folder structure + URP project | done |
-| Greybox `PlayerController`: lanes, jump, slide, fast-fall, punch, per-map physics | done, checked by the bot test |
-| `TrackTheme` ScriptableObjects (Main Street, Frostbite Blvd, Zero-G Strip Mall) | done (movement + greybox colours) |
-| Pooled track chunks + obstacle spawner | next |
-| Choice tunnels, pickups (Delivery Stars), Priority Mystery Parcels | later |
-| Ragdoll wipeout + delivery-failure screen, menu, unlocks, save | later |
+| URP project and folder structure | done |
+| `PlayerController`: 3 lanes (-1/0/1, 3 m apart), jump, slide/fast-fall, ramp wedges, speed curve with hard cap, per-map multipliers, crash with placeholder ragdoll, R restart | done, checked by the bot test |
+| `TrackTheme` maps: Main Street (Punch), Frostbite (slippery lanes), Zero-G (high float) | done |
+| `TrackSegment`, pooled `SegmentSpawner`, 9 colour-coded dev chunks, debug HUD | done; every chunk is passable on every map at 18 and 30 m/s (`-ddplay`) |
+| Auto-Delivery: package pickups, House/Porch zones, auto-thrown pooled packages, tips + score (`DeliveryCarrier`) | done, checked by `-ddtest` |
+| Greybox Choice Tunnel (one gate per map, spawned on demand) + Stage Tester editor window | done |
+| Random choice-tunnel placement, Delivery Stars, Mystery Parcels, menus, final art | later |
+
+## Auto-Delivery
+
+- Brown packages with yellow tape lie in the lanes. Running through one adds 1 to `carriedPackages` (+10 score).
+- Purple houses stand just outside the left and right road edges. The lilac strip on the outer lane is the porch zone.
+- Run through a porch zone while carrying a package and one is thrown in an arc to the porch. When it lands the house flashes gold, then white, and `deliveredTips` goes up by 1 (+50 score). Each house takes one package per spawn.
+- No buttons: delivering is just steering into the right lane.
+
+## Stage Tester (Tools > Delivery Runner > Stage Tester)
+
+Also opens from the PlayerController's component menu: right-click > Open Stage Tester.
+
+- **Play Mode:**
+  - Switch stage instantly: Dev Map (base moveset), Main Street, Frostbite or Zero-G.
+  - Spawn Choice Tunnel Now: lays one about 1 s ahead. The left gate goes to Main Street, middle to Frostbite, right to Zero-G.
+  - Lock speed, jump to top speed, or follow the curve.
+  - Add or clear test packages.
+  - Test Crash / Wipeout, and Restart.
+- **Edit Mode:** the stage buttons pick which stage the next Play starts on (DevRunManager > Start Theme Index; -1 = Dev Map).
+- A checklist reports any missing system (spawner, themes, tunnel prefab) instead of erroring.
+- It's editor-only (Editor folder plus `#if UNITY_EDITOR`), so it never ships in the .exe.
 
 ## Layout
 
 ```
 Assets/_Game/
-  Scripts/Core     GameInput, RunSpeed (speed curve + cap), ChaseCamera, MovementModifiers, IPunchable, GreyboxRunTester (temporary)
+  Scripts/Core     GameInput, ChaseCamera, DevRunManager (maps / restart), MovementModifiers, IPunchable
   Scripts/Player   PlayerController
-  Scripts/Track    TrackTheme (SO), Obstacle, BreakableBarrier
-  Scripts/Items    (Mystery Parcel effects go here)
-  Scripts/UI       GreyboxDebugHud (temporary)
-  Scripts/Dev      DevAutotest (only runs with -ddtest)
-  Scripts/Editor   GreyboxBuilder (generates the scene), DevBuild
-  ScriptableObjects/Themes   the 3 TrackTheme assets
-  Scenes/Greybox_Runner.unity
+  Scripts/Track    TrackSegment, SegmentSpawner, TrackTheme (SO), Obstacle, BreakableBarrier
+  Scripts/UI       GreyboxDebugHud
+  Scripts/Dev      DevAutotest (-ddtest), DevPlaythrough (-ddplay)
+  Scripts/Editor   DevMapBuilder (generates chunks + scene), DevMapAutoOpen, DevBuild
+  Prefabs/DevChunks        9 chunk prefabs (Easy_*, Medium_*, Hard_*)
+  ScriptableObjects/Themes the 3 TrackTheme assets
+  Scenes/DevMap.unity
 ```
 
-## Controls (greybox)
+## Controls
 
 - **A / D** or the arrow keys: change lane
 - **Space / W**: jump
-- **S / Ctrl**: slide on the ground, or fast-fall in the air (you slide when you land)
+- **S / Ctrl**: slide on the ground, or fast-fall in the air
 - **E / F / left click**: punch (Main Street only)
-- **1 / 2 / 3**: switch map live
-- **R**: restart
+- **1 / 2 / 3**: switch map
+- **R** or the HUD button: restart
 
-## How per-map physics works
+## Rules
 
-`TrackTheme.movement` is a `MovementModifiers` block made of **multipliers** on the player's base tuning, plus ability flags:
+- Touching any obstacle ends the run, whether head-on or from the side. Obstacle tops are walkable.
+- Punch walls need the Punch ability (`Obstacle.RequiredAbility`). The spawner hides them on maps that don't have it.
+- Sliding uses a tiny step offset so the CharacterController can't lift itself into DUCK signs.
 
-- **Main Street:** `abilities = Punch`. Full-width blue barriers must be punched.
-- **Frostbite:** lane changes take 1.9x as long, and damping drops to 0.5. You overshoot the lane by about 0.4 m and wobble back.
-- **Zero-G:** 2x jump height, 1.7x time to apex, and 0.45x fall gravity. Airtime is about 2.1x.
+## Dev Map colour guide
 
-Call `PlayerController.ApplyTheme(theme)` when a choice tunnel switches maps. `RunSpeed` lives on the run, not on the theme, so your speed carries over.
+| Colour | Meaning |
+|---|---|
+| grey | road (each map gets its own neutral grey) |
+| green | ramps and hills |
+| blue | raised platforms |
+| red | hazards |
+| bright red | low barrier: jump |
+| light red | DUCK sign: slide |
+| dark red | block or truck: dodge |
+| orange-red | punch wall |
+| yellow | Tip spawn markers |
+| amber | item-box spawn markers |
+| brown + yellow tape | package pickups |
+| purple | delivery houses; the lilac strip is the porch zone |
+| orange / cyan / indigo gates | Choice Tunnel to Main Street / Frostbite / Zero-G |
+
+## How the Dev Map is wired
+
+The scene is generated by `Delivery Driver > Build Dev Map`. It's rebuilt automatically when it's missing or when `DevMapBuilder.Version` goes up, and pressing Play always starts it.
+
+Spawn-slot arrays on `TrackSegment`: Tip Slots, Item Box Slots, Package Slots (rows of `PackagePickup`) and House Slots (`DeliveryTarget`). Each slot is rolled on or off per spawn. Packages, houses and gates use trigger colliders on the **Pickup** layer.
+
+| GameObject | Components | Wired to |
+|---|---|---|
+| `Player` | CharacterController (h 1.8, r 0.4, step 0.35, slope 50), PlayerController | Visual Root = `VisualRoot`; Starting Theme = MainStreet; Ground Mask = Ground + Obstacle; Punch Mask = Obstacle |
+| `Player/VisualRoot` | Rigidbody (kinematic), BoxCollider (disabled), box meshes | becomes the flung body on a crash |
+| `Main Camera` | Camera (solid colour), ChaseCamera | Player |
+| `Track (SegmentSpawner)` | SegmentSpawner | Player, View Camera = Main Camera, Segment Prefabs = the 9 DevChunks, Start Segment = Easy_OpenRoad |
+| `DevRun` | DevRunManager, GreyboxDebugHud | Player, Spawner, Camera, Themes = the 3 theme assets |
+
+Layers: 8 Ground, 9 Obstacle, 10 Player, 11 Pickup.
+
+## Making your own chunk
+
+1. Duplicate a prefab in `Prefabs/DevChunks` and give it a new name. The builder overwrites the original names.
+2. Keep the root pivot at the **entrance**: z = 0, road surface at y = 0. The chunk runs to z = `chunkLength` (40). Keep the first and last 4 m flat and empty. The green gizmo boxes show those zones.
+3. Lane centres are x = -3 / 0 / 3.
+4. Hazards: a cube with a collider on the **Obstacle** layer, plus an `Obstacle` component (set a Crash Reason). For punch walls use `BreakableBarrier` instead.
+5. Floors, ramps and platforms go on the **Ground** layer with no `Obstacle` component. Ramps are the `Art/GB_Wedge` mesh with a convex MeshCollider.
+6. Spawn markers: an empty child holding the yellow marker cubes, with no colliders. Drag it into `TrackSegment` > Tip Slots or Item Box Slots. Each slot switches on randomly per spawn (Tip Slot Chance / Item Box Slot Chance).
+7. Drag the road renderer into Road Renderers so it gets the map's tint. Set the Difficulty.
+8. Right-click `TrackSegment` > **Validate Chunk**, then add the prefab to `SegmentSpawner` > Segment Prefabs.
+9. Run `-ddplay` (below) to prove the chunk is passable on every map.
 
 ## Commands
 
-The scene is generated by `Delivery Driver > Build Greybox Scene`. That rebuilds `Greybox_Runner.unity`. Theme assets are only created if they're missing, so your tuning is kept.
-
-Headless (with the editor closed):
+Headless (with the editor closed, or from a copy of the project):
 
 ```
-Unity.exe -batchmode -quit -projectPath C:\Users\gavin\DeliveryDriver -executeMethod DeliveryDriver.EditorTools.GreyboxBuilder.BuildBatch
-Unity.exe -batchmode -quit -projectPath C:\Users\gavin\DeliveryDriver -executeMethod DeliveryDriver.EditorTools.DevBuild.BuildWindows -ddout <dir>\DeliveryDriver.exe
-<dir>\DeliveryDriver.exe -ddtest <folder>     # movement bot test: writes autotest.txt + screenshots, then quits
-<dir>\DeliveryDriver.exe -ddplay <folder>     # passability bot: plays every map, writes playthrough.txt
+Unity.exe -batchmode -quit -projectPath C:\Users\gavin\DeliveryDriver -executeMethod DeliveryDriver.EditorTools.DevMapBuilder.BuildBatch
+Unity.exe -batchmode -quit -projectPath C:\Users\gavin\DeliveryDriver -executeMethod DeliveryDriver.EditorTools.DevBuild.BuildWindows -ddout <dir>\DeliveryDriver.exe [-ddrelease]
+<dir>\DeliveryDriver.exe -ddtest <folder>     # movement bot: autotest.txt + screenshots
+<dir>\DeliveryDriver.exe -ddplay <folder>     # passability bot: every chunk, every map, 2 speeds -> playthrough.txt
 ```
 
-## Playing
+The play build is at `Builds/Windows/DeliveryDriver.exe`.
 
-- **Editor:** press Play from any scene. It always starts `Greybox_Runner`; you can turn that off with *Delivery Driver > Play From Greybox Scene*.
-- **Build:** `Builds/Windows/DeliveryDriver.exe`. Rebuild it with the DevBuild command plus `-ddrelease`. A headless build can't run while the editor has the project open, so close the editor or build from a copy.
+## Known shortcuts
 
-## Passability rules
-
-- `Obstacle.RequiredAbility` says what an obstacle needs. Punch walls need `Punch`. The track only places an obstacle on maps where `IsPassableWith(theme.movement)` is true. The chunk spawner must follow the same rule.
-- Sliding uses `slideStepOffset` (0.05). The CharacterController lifts itself by its step offset while moving, and a 0.35 offset made DUCK signs impossible to slide under.
-- `-ddplay <folder>` runs a bot through both obstacle sections on every map, at start speed and at top speed. Run it after changing obstacle sizes, spacing or movement tuning.
-
-## Known greybox shortcuts
-
-- The test track is one static 1.2 km strip that loops. It will be replaced by pooled chunks.
-- The run moves along +Z forever. A floating-origin shift will be needed with chunks; `PlayerController.Teleport` is ready for it.
+- The ragdoll is one rigid box with a spin, not a jointed ragdoll yet.
+- Tip and item-box markers are only markers. There are no pickups or colliders yet.
+- The debug HUD uses OnGUI. The real HUD will be uGUI or UI Toolkit.

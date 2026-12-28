@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
@@ -21,7 +21,7 @@ namespace DeliveryDriver.EditorTools
 
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
-                scenes = new[] { "Assets/_Game/Scenes/Greybox_Runner.unity" },
+                scenes = new[] { "Assets/_Game/Scenes/DevMap.unity" },
                 locationPathName = outPath,
                 target = BuildTarget.StandaloneWindows64,
                 options = release ? BuildOptions.None : BuildOptions.Development,

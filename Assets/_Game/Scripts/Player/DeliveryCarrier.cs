@@ -1,0 +1,167 @@
+using System;
+using System.Collections.Generic;
+using DeliveryDriver.Track;
+using UnityEngine;
+
+namespace DeliveryDriver.Player
+{
+    /// <summary>
+    /// Auto-Delivery. Sits next to the PlayerController.
+    ///   - PackagePickup calls CollectPackage(): +1 carriedPackages, +score.
+    ///   - DeliveryTarget (House/Porch zone) calls TryDeliver(): if carrying, -1 carriedPackages and a
+    ///     pooled cube is lobbed in an arc to that porch. When it lands: house flashes, +deliveredTips.
+    /// No buttons: delivering is just steering into the right lane.
+    /// The arc is computed relative to the porch every frame, so it survives the spawner's origin shift.
+    /// </summary>
+    [RequireComponent(typeof(PlayerController))]
+    public class DeliveryCarrier : MonoBehaviour
+    {
+        [Header("Run Tally (live)")]
+        public int carriedPackages;
+        public int packagesCollected;
+        public int deliveriesMade;
+        [Tooltip("Currency earned from deliveries.")]
+        public int deliveredTips;
+        public int score;
+
+        [Header("Scoring")]
+        [SerializeField, Min(0)] private int pointsPerPackage = 10;
+        [SerializeField, Min(0)] private int pointsPerDelivery = 50;
+        [SerializeField, Min(0)] private int tipsPerDelivery = 1;
+        [Tooltip("0 = no limit.")]
+        [SerializeField, Min(0)] private int maxCarried = 0;
+
+        [Header("Throw")]
+        [SerializeField] private Material projectileMaterial;
+        [Tooltip("Throw start, relative to the player's feet.")]
+        [SerializeField] private Vector3 throwOrigin = new Vector3(0f, 1.3f, 0.4f);
+        [SerializeField, Min(0.1f)] private float throwTime = 0.45f;
+        [SerializeField, Min(0f)] private float arcHeight = 2.2f;
+        [SerializeField, Min(0.05f)] private float projectileSize = 0.45f;
+        [SerializeField, Min(1)] private int poolSize = 6;
+
+        [Header("Visual")]
+        [Tooltip("The box the driver holds; shown only while carrying.")]
+        [SerializeField] private GameObject carriedVisual;
+
+        public event Action PackageCollected;
+        public event Action<DeliveryTarget> PackageThrown;
+        public event Action<DeliveryTarget> PackageDelivered;
+
+        private struct Flight
+        {
+            public Transform box;
+            public DeliveryTarget target;
+            public Vector3 startOffset;   // start - landing point, at launch
+            public float startTime;
+            public Vector3 spin;
+        }
+
+        private PlayerController player;
+        private readonly Stack<Transform> pool = new Stack<Transform>();
+        private readonly List<Flight> flights = new List<Flight>();
+        private Transform poolRoot;
+
+        public int InFlight => flights.Count;
+
+        private void Awake()
+        {
+            player = GetComponent<PlayerController>();
+            poolRoot = new GameObject("DeliveryProjectiles (pool)").transform;
+            for (int i = 0; i < poolSize; i++) pool.Push(CreateProjectile());
+            RefreshCarriedVisual();
+        }
+
+        private Transform CreateProjectile()
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);   // Pool warm-up only (and rare growth).
+            go.name = "ThrownPackage";
+            Destroy(go.GetComponent<Collider>());
+            go.transform.SetParent(poolRoot, false);
+            go.transform.localScale = Vector3.one * projectileSize;
+            if (projectileMaterial != null) go.GetComponent<Renderer>().sharedMaterial = projectileMaterial;
+            go.SetActive(false);
+            return go.transform;
+        }
+
+        /// <summary>Picked up a package. False if we can't take it (crashed, or hands full).</summary>
+        public bool CollectPackage()
+        {
+            if (player.IsCrashed) return false;
+            if (maxCarried > 0 && carriedPackages >= maxCarried) return false;
+            carriedPackages++;
+            packagesCollected++;
+            score += pointsPerPackage;
+            RefreshCarriedVisual();
+            PackageCollected?.Invoke();
+            return true;
+        }
+
+        /// <summary>Dev/testing: put packages straight into the driver's hands (no score).</summary>
+        public void AddPackages(int count)
+        {
+            carriedPackages = Mathf.Max(0, carriedPackages + count);
+            RefreshCarriedVisual();
+        }
+
+        /// <summary>Entered a porch zone. Throws a package if we have one.</summary>
+        public bool TryDeliver(DeliveryTarget target)
+        {
+            if (player.IsCrashed || carriedPackages <= 0 || target == null) return false;
+            carriedPackages--;
+            RefreshCarriedVisual();
+
+            Transform box = pool.Count > 0 ? pool.Pop() : CreateProjectile();
+            Vector3 start = transform.position + throwOrigin;
+            box.position = start;
+            box.rotation = Quaternion.identity;
+            box.gameObject.SetActive(true);
+            flights.Add(new Flight
+            {
+                box = box,
+                target = target,
+                startOffset = start - target.LandingPoint,
+                startTime = Time.time,
+                spin = new Vector3(UnityEngine.Random.Range(-540f, 540f), UnityEngine.Random.Range(-360f, 360f), UnityEngine.Random.Range(-540f, 540f)),
+            });
+            PackageThrown?.Invoke(target);
+            return true;
+        }
+
+        private void Update()
+        {
+            for (int i = flights.Count - 1; i >= 0; i--)
+            {
+                Flight f = flights[i];
+                float u = (Time.time - f.startTime) / throwTime;
+                bool targetGone = f.target == null || !f.target.isActiveAndEnabled;
+                if (u >= 1f || targetGone)
+                {
+                    Land(f, !targetGone);
+                    flights.RemoveAt(i);
+                    continue;
+                }
+                Vector3 land = f.target.LandingPoint;
+                f.box.position = land + f.startOffset * (1f - u) + Vector3.up * (4f * arcHeight * u * (1f - u));
+                f.box.Rotate(f.spin * Time.deltaTime, Space.Self);
+            }
+        }
+
+        private void Land(Flight f, bool hit)
+        {
+            f.box.gameObject.SetActive(false);
+            pool.Push(f.box);
+            if (!hit) return;
+            f.target.ReceivePackage();
+            deliveriesMade++;
+            deliveredTips += tipsPerDelivery;
+            score += pointsPerDelivery;
+            PackageDelivered?.Invoke(f.target);
+        }
+
+        private void RefreshCarriedVisual()
+        {
+            if (carriedVisual != null) carriedVisual.SetActive(carriedPackages > 0);
+        }
+    }
+}

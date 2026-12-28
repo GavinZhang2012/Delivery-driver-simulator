@@ -14,10 +14,9 @@ namespace DeliveryDriver.Core
     {
         [Header("Target")]
         [SerializeField] private PlayerController player;
-        [SerializeField] private RunSpeed runSpeed;
 
         [Header("Framing")]
-        [SerializeField] private Vector3 offset = new Vector3(0f, 3.4f, -6.8f);
+        [SerializeField] private Vector3 offset = new Vector3(0f, 3.6f, -7.2f);
         [SerializeField] private float lookAheadDistance = 9f;
         [SerializeField] private float lookHeight = 1.0f;
         [Tooltip("0 = camera stays centred on the road, 1 = fully follows the player's lane.")]
@@ -53,19 +52,7 @@ namespace DeliveryDriver.Core
 
             transform.position = new Vector3(x + offset.x, y + offset.y, p.z + offset.z);   // Z is rigid: fixed chase distance.
             transform.LookAt(new Vector3(x, y + lookHeight, p.z + lookAheadDistance));
-
-            float speed01 = runSpeed != null ? runSpeed.Normalized : 0f;
-            cam.fieldOfView = baseFov + speedFovBoost * speed01;
-        }
-
-        /// <summary>Call after teleporting the player so the camera doesn't swoop.</summary>
-        public void SnapNow()
-        {
-            if (player == null) return;
-            x = player.transform.position.x * lateralFollow;
-            y = player.LastGroundY;
-            xVel = yVel = 0f;
-            LateUpdate();
+            cam.fieldOfView = baseFov + speedFovBoost * player.SpeedNormalized;
         }
     }
 }

@@ -10,23 +10,28 @@ namespace DeliveryDriver.Dev
 {
     /// <summary>
     /// Passability test. Only runs when a build is launched with  -ddplay &lt;folder&gt;.
-    /// A simple bot "plays" both obstacle sections on every map (section A at start speed,
-    /// section B at the speed cap) using only the normal Request...() inputs, then writes
-    /// playthrough.txt. A crash means that spot is impossible (or the bot is too dumb: check the reason).
+    /// The spawner cycles through EVERY chunk prefab; a simple bot plays them on every map, at start
+    /// speed and at the speed cap, using only the normal Request...() inputs, then writes
+    /// playthrough.txt. A crash means that chunk is impossible on that map (or the bot is too dumb:
+    /// check the trace).
     /// </summary>
     public class DevPlaythrough : MonoBehaviour
     {
         private enum Kind { Low, High, Block, Breakable }
 
-        private struct Info { public Obstacle o; public Bounds b; public Kind kind; public int lane; }   // lane -1 = all lanes
+        private struct Info { public Bounds b; public Kind kind; public int lane; }   // lane AllLanes = full width
+
+        private const int AllLanes = 99;
 
         private string folder;
         private readonly List<string> log = new List<string>();
-        private GreyboxRunTester tester;
-        private PlayerController player;
-        private bool driving;
-        private int lanePlan = -1;
         private readonly Queue<string> trace = new Queue<string>();
+        private readonly List<Info> ahead = new List<Info>();
+        private DevRunManager run;
+        private PlayerController player;
+        private SegmentSpawner spawner;
+        private bool driving;
+        private int lanePlan = int.MinValue;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
@@ -48,48 +53,62 @@ namespace DeliveryDriver.Dev
             Directory.CreateDirectory(folder);
             StartCoroutine(Watchdog());
             yield return null;
-            tester = FindAnyObjectByType<GreyboxRunTester>();
-            player = tester.Player;
+            run = FindAnyObjectByType<DevRunManager>();
+            player = run.Player;
+            spawner = run.Spawner;
+            spawner.DebugCycleAll();
 
+            int chunks = spawner.SegmentPrefabs.Count;
+            Log($"cycling {chunks} chunk prefabs per run");
             int fails = 0;
-            for (int t = 0; t < tester.Themes.Length; t++)
+            for (int t = 0; t < run.Themes.Length; t++)
             {
-                yield return Run(t, 60f, 292f, false, r => fails += r ? 0 : 1);
-                yield return Run(t, 620f, 1160f, true, r => fails += r ? 0 : 1);
+                yield return Run(t, false, ok => fails += ok ? 0 : 1);
+                yield return Run(t, true, ok => fails += ok ? 0 : 1);
             }
-            Log(fails == 0 ? "RESULT: PASS, every map got through both sections" : $"RESULT: {fails} run(s) crashed");
+            Log(fails == 0 ? "RESULT: PASS, every chunk passable on every map at both speeds" : $"RESULT: {fails} run(s) crashed");
             File.WriteAllLines(Path.Combine(folder, "playthrough.txt"), log);
             yield return new WaitForSeconds(0.3f);
             Application.Quit();
         }
 
-        private IEnumerator Run(int theme, float fromZ, float toZ, bool topSpeed, System.Action<bool> done)
+        private IEnumerator Run(int theme, bool topSpeed, System.Action<bool> done)
         {
-            tester.ApplyTheme(theme);
-            player.Respawn(new Vector3(0f, 0.05f, fromZ), 1);
-            tester.ResetTrack();
-            tester.RunSpeed.Begin();
-            tester.RunSpeed.SetElapsed(topSpeed ? tester.RunSpeed.RampDuration : 0f);
-            lanePlan = -1;
+            run.ApplyTheme(theme);
+            player.Respawn(new Vector3(0f, 0.05f, player.transform.position.z), 0);
+            player.BeginRun();
+            player.SetRunTime(topSpeed ? player.SpeedRampDuration : 0f);
+            spawner.DebugCycleAll();
+            spawner.Rebuild();
+            lanePlan = int.MinValue;
+            trace.Clear();
 
-            int gated = 0, active = 0;
-            foreach (var o in tester.AllObstacles)
-                if (o.RequiredAbility != ThemeAbility.None) { gated++; if (o.gameObject.activeInHierarchy) active++; }
-
+            float startDistance = player.Distance;
+            float goal = (3 + spawner.SegmentPrefabs.Count) * 40f;   // Start chunks + one of every chunk.
             float t0 = Time.time;
             driving = true;
-            while (!player.IsCrashed && player.transform.position.z < toZ && Time.time - t0 < 60f) yield return null;
+            float nextBeat = Time.time;
+            while (!player.IsCrashed && player.Distance - startDistance < goal && Time.time - t0 < 90f)
+            {
+                if (Time.time >= nextBeat)
+                {
+                    nextBeat = Time.time + 3f;
+                    var cur = spawner.CurrentSegment;
+                    Debug.Log($"[Playthrough] beat z {player.transform.position.z:0.0} dist {player.Distance - startDistance:0} chunk {(cur != null ? cur.name : "-")} state {player.State}");
+                }
+                yield return null;
+            }
             driving = false;
 
-            bool ok = !player.IsCrashed && player.transform.position.z >= toZ;
-            string name = tester.Themes[theme].displayName;
-            Log($"{name,-20} z {fromZ:0}-{toZ:0} @ {tester.RunSpeed.CurrentSpeed:0.0} m/s: " +
-                (ok ? "PASS" : player.IsCrashed ? $"CRASH at z {player.transform.position.z:0.0} lane {player.CurrentLane} ('{tester.CrashReason}')" : "TIMEOUT") +
-                $"   [punch walls active {active}/{gated}]");
+            bool ok = !player.IsCrashed && player.Distance - startDistance >= goal;
+            var seg = spawner.CurrentSegment;
+            Log($"{run.Themes[theme].displayName,-20} @ {player.ForwardSpeed:0.0} m/s: " +
+                (ok ? $"PASS ({goal:0} m)" : player.IsCrashed ? $"CRASH in {(seg != null ? seg.name : "?")} lane {player.CurrentLane} ('{run.CrashReason}')" : "TIMEOUT"));
             if (!ok)
             {
-                ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"fail_{theme}_{fromZ:0}.png"));
+                ScreenCapture.CaptureScreenshot(Path.Combine(folder, $"fail_map{theme}_{(topSpeed ? "fast" : "slow")}.png"));
                 foreach (var line in trace) Log("    " + line);
+                yield return new WaitForSeconds(0.3f);
             }
             yield return new WaitForSeconds(0.2f);
             done(ok);
@@ -102,37 +121,52 @@ namespace DeliveryDriver.Dev
             float speed = Mathf.Max(1f, player.ForwardSpeed);
             float front = player.transform.position.z + 0.4f;
             float look = Mathf.Max(25f, speed * 1.6f);
+            float groundY = player.LastGroundY;
 
-            var ahead = new List<Info>();
-            foreach (var o in tester.AllObstacles)
+            ahead.Clear();
+            foreach (var seg in spawner.ActiveSegments)
             {
-                if (!o.isActiveAndEnabled) continue;
-                var col = o.GetComponent<Collider>();
-                if (!col.enabled) continue;
-                Bounds b = col.bounds;
-                if (b.max.z < front - 0.8f || b.min.z - front > look) continue;
-                ahead.Add(new Info { o = o, b = b, kind = Classify(o, b), lane = LaneOf(b) });
+                if (seg.EndZ < front - 5f || seg.StartZ > front + look) continue;
+                foreach (var o in seg.Obstacles)
+                {
+                    if (!o.isActiveAndEnabled) continue;
+                    var col = o.GetComponent<Collider>();
+                    if (!col.enabled) continue;
+                    Bounds b = col.bounds;
+                    if (b.max.z < front - 0.8f || b.min.z - front > look) continue;
+                    ahead.Add(new Info { b = b, kind = Classify(o, b, groundY), lane = LaneOf(b) });
+                }
             }
 
+            // Threat = the nearest obstacle still AHEAD in our lane (things alongside only block lane changes).
             Info? threat = null;
             foreach (var i in ahead)
-                if ((i.lane == player.CurrentLane || i.lane == -1) && i.b.max.z > front - 0.8f && (threat == null || i.b.min.z < threat.Value.b.min.z))
+                if ((i.lane == player.CurrentLane || i.lane == AllLanes) && i.b.min.z > front - 0.3f && (threat == null || i.b.min.z < threat.Value.b.min.z))
                     threat = i;
 
-            if (lanePlan >= 0 && lanePlan != player.CurrentLane) { player.RequestLaneChange(lanePlan - player.CurrentLane); return; }
-            lanePlan = -1;
+            // Finish a planned lane switch one step at a time, only when the next lane is clear alongside.
+            if (lanePlan != int.MinValue && lanePlan != player.CurrentLane)
+            {
+                int step = player.CurrentLane + System.Math.Sign(lanePlan - player.CurrentLane);
+                if (LaneClearAlongside(step, speed)) player.RequestLaneChange(step - player.CurrentLane);
+                else if (!player.IsGrounded && player.VerticalVelocity > -5f && NothingBelow()) player.RequestSlide();   // Fast-fall so we can switch sooner.
+                Trace(threat, "switching");
+                return;
+            }
+            lanePlan = int.MinValue;
             if (threat == null) return;
 
             Info th = threat.Value;
             float dist = th.b.min.z - front;
-            trace.Enqueue($"z {player.transform.position.z:0.00} y {player.transform.position.y:0.00} {player.State} grounded {player.IsGrounded} threat {th.kind}@{th.b.min.z:0.0} dist {dist:0.00}");
-            while (trace.Count > 25) trace.Dequeue();
+            Trace(threat, "");
+
             switch (th.kind)
             {
                 case Kind.Block:
-                    if (dist > speed * 0.7f + 3f) break;   // Too far to care yet (stops lane ping-pong).
-                    lanePlan = FreeLane(ahead, th.b.min.z);
-                    if (lanePlan >= 0) player.RequestLaneChange(lanePlan - player.CurrentLane);
+                    if (dist > speed * 0.7f + 3f) break;   // Too far to care yet.
+                    int free = FreeLane(th.b.min.z);
+                    if (free != int.MinValue) lanePlan = free;
+                    else if (player.IsGrounded && dist < speed * 0.2f + 0.6f) player.RequestJump();   // Climb onto it (low enough on Zero-G).
                     break;
                 case Kind.Low:
                     if (player.IsGrounded && dist < speed * 0.2f + 0.6f) player.RequestJump();
@@ -147,37 +181,69 @@ namespace DeliveryDriver.Dev
             }
         }
 
-        private Kind Classify(Obstacle o, Bounds b)
+        private static Kind Classify(Obstacle o, Bounds b, float groundY)
         {
             if (o is BreakableBarrier) return Kind.Breakable;
-            if (b.min.y > 0.9f) return Kind.High;
-            if (b.max.y < 1.2f) return Kind.Low;
+            if (b.min.y - groundY > 0.9f) return Kind.High;
+            if (b.max.y - groundY < 1.2f) return Kind.Low;
             return Kind.Block;
         }
 
         private int LaneOf(Bounds b)
         {
-            if (b.size.x > player.LaneWidth * 1.5f) return -1;
-            return Mathf.Clamp(Mathf.RoundToInt(b.center.x / player.LaneWidth) + 1, 0, 2);
+            if (b.size.x > player.LaneWidth * 1.5f) return AllLanes;
+            return Mathf.Clamp(Mathf.RoundToInt(b.center.x / player.LaneWidth), -1, 1);
         }
 
-        private int FreeLane(List<Info> ahead, float rowZ)
+        /// <summary>Nearest lane with no Block overlapping this row (or the 3 m before it).</summary>
+        private int FreeLane(float rowZ)
         {
-            int best = -1;
-            for (int lane = 0; lane < 3; lane++)
+            int best = int.MinValue;
+            for (int lane = -1; lane <= 1; lane++)
             {
                 bool blocked = false;
                 foreach (var i in ahead)
-                    if (i.kind == Kind.Block && (i.lane == lane || i.lane == -1) && i.b.min.z < rowZ + 3f && i.b.max.z > rowZ - 3f) blocked = true;
-                if (!blocked && (best < 0 || Mathf.Abs(lane - player.CurrentLane) < Mathf.Abs(best - player.CurrentLane))) best = lane;
+                    if (i.kind == Kind.Block && (i.lane == lane || i.lane == AllLanes) && i.b.min.z < rowZ + 3f && i.b.max.z > rowZ - 3f) blocked = true;
+                if (!blocked && (best == int.MinValue || Mathf.Abs(lane - player.CurrentLane) < Mathf.Abs(best - player.CurrentLane))) best = lane;
             }
             return best;
         }
 
+        /// <summary>Is anything in this lane beside us, or about to be, while the switch happens?</summary>
+        private bool LaneClearAlongside(int lane, float speed)
+        {
+            float z = player.transform.position.z;
+            float from = z - 0.8f, to = z + speed * 0.3f + 1.2f;   // ~0.3 s of travel while crossing.
+            foreach (var i in ahead)
+            {
+                if (i.lane != lane && i.lane != AllLanes) continue;
+                if (i.kind == Kind.High && player.IsSliding) continue;
+                if (i.b.min.z < to && i.b.max.z > from) return false;
+            }
+            return true;
+        }
+
+        /// <summary>Fully past what we just jumped? (Fast-falling onto its back edge is a crash.)</summary>
+        private bool NothingBelow()
+        {
+            float z = player.transform.position.z;
+            foreach (var i in ahead)
+                if ((i.lane == player.CurrentLane || i.lane == AllLanes) && i.b.max.z > z - 0.6f && i.b.min.z < z + 0.6f) return false;
+            return true;
+        }
+
+        private void Trace(Info? th, string note)
+        {
+            var p = player.transform.position;
+            string t = th == null ? "none" : $"{th.Value.kind}@{th.Value.b.min.z:0.0} dist {th.Value.b.min.z - p.z - 0.4f:0.00}";
+            trace.Enqueue($"z {p.z:0.00} y {p.y:0.00} x {p.x:0.00} {player.State} lane {player.CurrentLane} plan {(lanePlan == int.MinValue ? "-" : lanePlan.ToString())} threat {t} {note}");
+            while (trace.Count > 20) trace.Dequeue();
+        }
+
         private IEnumerator Watchdog()
         {
-            yield return new WaitForSecondsRealtime(300f);
-            Log("FAIL watchdog: over 300 s");
+            yield return new WaitForSecondsRealtime(320f);
+            Log("FAIL watchdog: over 320 s");
             File.WriteAllLines(Path.Combine(folder, "playthrough.txt"), log);
             Application.Quit();
         }

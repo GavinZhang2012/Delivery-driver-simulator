@@ -4,43 +4,57 @@ using UnityEngine;
 namespace DeliveryDriver.UI
 {
     /// <summary>
-    /// Throwaway on-screen readout for the greybox (OnGUI = Unity's immediate-mode debug UI,
-    /// like drawing Labels in Godot's _draw). The real HUD will be uGUI / UI Toolkit.
+    /// Minimal dev readout: speed, lane, state, distance, map and current chunk, plus a Restart
+    /// button after a crash. OnGUI = Unity's immediate-mode debug UI (like drawing Labels in
+    /// Godot's _draw). The real HUD will be uGUI / UI Toolkit.
     /// </summary>
     public class GreyboxDebugHud : MonoBehaviour
     {
         [Header("References")]
-        [SerializeField] private GreyboxRunTester tester;
+        [SerializeField] private DevRunManager run;
 
         private GUIStyle style, big;
+        private DeliveryDriver.Player.DeliveryCarrier carrier;
 
         private void OnGUI()
         {
-            if (tester == null) return;
+            if (run == null) return;
             if (style == null)
             {
                 style = new GUIStyle(GUI.skin.label) { fontSize = 18 };
                 style.normal.textColor = Color.white;
                 big = new GUIStyle(style) { fontSize = 34, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-                big.normal.textColor = Color.white;
             }
 
-            var p = tester.Player;
+            var p = run.Player;
+            if (carrier == null) carrier = p.GetComponent<DeliveryDriver.Player.DeliveryCarrier>();
+            string delivery = carrier == null ? "" :
+                $"Carrying  {carrier.carriedPackages} package(s)\n" +
+                $"Tips      {carrier.deliveredTips}   ({carrier.deliveriesMade} delivered)\n" +
+                $"Score     {carrier.score}\n";
             var theme = p.CurrentTheme;
+            var seg = run.Spawner.CurrentSegment;
+            string lane = p.CurrentLane < 0 ? "Left (-1)" : p.CurrentLane > 0 ? "Right (1)" : "Middle (0)";
             string text =
-                $"{(theme != null ? theme.FullName : "No theme")}\n" +
-                $"Mechanic: {(theme != null ? theme.mechanicName : "-")}\n" +
-                $"Speed {tester.RunSpeed.CurrentSpeed:0.0} / {tester.RunSpeed.MaxSpeed:0} m/s   Distance {tester.RunSpeed.Distance:0} m\n" +
-                $"State {p.State}   Lane {p.CurrentLane}\n\n" +
-                "A/D lanes   Space jump   S slide / fast-fall   E punch (Main Street)\n" +
-                "1 / 2 / 3 switch map   R restart";
+                $"Speed     {p.ForwardSpeed:0.0} / {p.MaxSpeed:0} m/s\n" +
+                $"Lane      {lane}\n" +
+                $"State     {p.State}\n" +
+                $"Distance  {p.Distance:0} m\n" +
+                $"Map       {(theme != null ? $"{theme.displayName}  ({theme.mechanicName})" : "Dev Map  (base moveset)")}\n" +
+                $"Chunk     {(seg != null ? $"{seg.name} [{seg.Difficulty}]" : "-")}\n" +
+                delivery + "\n" +
+                "A/D lanes  Space jump  S slide/fast-fall  E punch\n1/2/3 switch map   R restart";
 
-            GUI.Box(new Rect(10, 10, 560, 170), GUIContent.none);
-            GUI.Label(new Rect(20, 16, 540, 160), text, style);
+            GUI.Box(new Rect(10, 10, 470, 290), GUIContent.none);
+            GUI.Label(new Rect(20, 16, 450, 280), text, style);
 
             if (p.IsCrashed)
-                GUI.Label(new Rect(0, Screen.height * 0.35f, Screen.width, 120),
-                    $"DELIVERY FAILED\n<size=22>{tester.CrashReason}. Press R.</size>", big);
+            {
+                GUI.Label(new Rect(0, Screen.height * 0.3f, Screen.width, 120),
+                    $"DELIVERY FAILED\n<size=22>{run.CrashReason}</size>", big);
+                if (GUI.Button(new Rect(Screen.width * 0.5f - 110, Screen.height * 0.3f + 135, 220, 48), "Restart (R)"))
+                    run.Restart();
+            }
         }
     }
 }

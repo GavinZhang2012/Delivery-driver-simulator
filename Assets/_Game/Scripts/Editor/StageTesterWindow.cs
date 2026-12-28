@@ -1,0 +1,263 @@
+#if UNITY_EDITOR
+using DeliveryDriver.Core;
+using DeliveryDriver.Player;
+using DeliveryDriver.Track;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace DeliveryDriver.EditorTools
+{
+    /// <summary>
+    /// Tools > Delivery Runner > Stage Tester: a dockable panel for testing stages while developing.
+    ///
+    ///   Play Mode: switch map / physics profile instantly, spawn a Choice Tunnel just ahead,
+    ///              lock the speed, add test packages, trigger a test crash, restart.
+    ///   Edit Mode: the map buttons choose which map the next Play starts on (DevRunManager >
+    ///              Start Theme Index in the open scene); the rest unlocks when you press Play.
+    ///
+    /// Build-safe: it lives in an Editor folder and is wrapped in #if UNITY_EDITOR, so it is never
+    /// compiled into a standalone player. It only calls public runtime APIs, so it holds no game state.
+    /// Also opens from the PlayerController's component menu (right-click > Open Stage Tester).
+    /// </summary>
+    public class StageTesterWindow : EditorWindow
+    {
+        private const string MenuPath = "Tools/Delivery Runner/Stage Tester";
+
+        // One button per stage: -1 = the plain Dev Map profile, 0..2 = DevRunManager.Themes slots.
+        private static readonly (string label, int index)[] Stages =
+        {
+            ("Dev Map", -1),
+            ("Main Street (Punch)", 0),
+            ("Frostbite Blvd (Ice Slide)", 1),
+            ("Zero-G Strip Mall (High Float)", 2),
+        };
+
+        private DevRunManager run;           // Cached; re-found only when lost (scene change, play toggle).
+        private float targetSpeed = 20f;
+        private int packageCount = 5;
+        private Vector2 scroll;
+        private string lastAction = "";
+
+        [MenuItem(MenuPath, priority = 0)]
+        public static void Open()
+        {
+            var w = GetWindow<StageTesterWindow>();
+            w.titleContent = new GUIContent("Stage Tester");
+            w.minSize = new Vector2(300f, 360f);
+            w.Show();
+        }
+
+        private void OnEnable() => EditorApplication.playModeStateChanged += OnPlayModeChanged;
+        private void OnDisable() => EditorApplication.playModeStateChanged -= OnPlayModeChanged;
+
+        private void OnPlayModeChanged(PlayModeStateChange _)
+        {
+            run = null;   // Play mode swaps the scene objects: find them again.
+            lastAction = "";
+            Repaint();
+        }
+
+        // Live numbers in Play Mode (about 10x a second; OnGUI alone only redraws on mouse-over).
+        private void OnInspectorUpdate()
+        {
+            if (Application.isPlaying) Repaint();
+        }
+
+        private DevRunManager FindRun()
+        {
+            if (run == null) run = FindAnyObjectByType<DevRunManager>();
+            return run;
+        }
+
+        // =====================================================================
+        // GUI
+        // =====================================================================
+
+        private void OnGUI()
+        {
+            scroll = EditorGUILayout.BeginScrollView(scroll);
+            bool playing = Application.isPlaying;
+            var r = FindRun();
+
+            DrawStatus(playing, r);
+            if (r == null)
+            {
+                EditorGUILayout.EndScrollView();
+                return;
+            }
+
+            EditorGUILayout.Space(6f);
+            DrawStageButtons(playing, r);
+
+            EditorGUILayout.Space(6f);
+            using (new EditorGUI.DisabledScope(!playing))
+            {
+                DrawTrackControls(r);
+                EditorGUILayout.Space(6f);
+                DrawPlayerControls(r);
+            }
+            if (!playing) EditorGUILayout.HelpBox("Track, speed, package and crash controls work in Play Mode.", MessageType.None);
+
+            if (!string.IsNullOrEmpty(lastAction))
+            {
+                EditorGUILayout.Space(4f);
+                EditorGUILayout.LabelField(lastAction, EditorStyles.miniLabel);
+            }
+            EditorGUILayout.EndScrollView();
+        }
+
+        /// <summary>Mode banner plus a checklist of the systems this window drives.</summary>
+        private void DrawStatus(bool playing, DevRunManager r)
+        {
+            var banner = new GUIStyle(EditorStyles.helpBox) { fontSize = 13, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            string mode = EditorApplication.isPaused ? "PLAY MODE (paused)" : playing ? "PLAY MODE" : "EDIT MODE";
+            var old = GUI.backgroundColor;
+            GUI.backgroundColor = playing ? new Color(0.45f, 0.85f, 0.5f) : new Color(0.75f, 0.75f, 0.75f);
+            EditorGUILayout.LabelField(mode, banner, GUILayout.Height(26f));
+            GUI.backgroundColor = old;
+
+            if (r == null)
+            {
+                bool built = System.IO.File.Exists(DevMapBuilder.ScenePath);
+                EditorGUILayout.HelpBox(playing
+                        ? "No DevRunManager in the running scene, so there's nothing to drive. Play from the Dev Map."
+                        : built ? "The open scene has no DevRunManager. Open the Dev Map to test stages."
+                                : "The Dev Map hasn't been built yet.",
+                    MessageType.Warning);
+                using (new EditorGUI.DisabledScope(playing))
+                {
+                    if (built && GUILayout.Button("Open Dev Map") && EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+                        EditorSceneManager.OpenScene(DevMapBuilder.ScenePath);
+                    if (!built && GUILayout.Button("Build Dev Map")) DevMapBuilder.BuildMenu();
+                }
+                return;
+            }
+
+            // Systems checklist: every missing piece is reported instead of throwing.
+            var p = r.Player;
+            var s = r.Spawner;
+            int themeSlots = r.Themes != null ? r.Themes.Length : 0;
+            int themesSet = 0;
+            if (r.Themes != null) foreach (var t in r.Themes) if (t != null) themesSet++;
+            Check("Player (PlayerController)", p != null);
+            Check("Delivery (DeliveryCarrier)", p != null && p.GetComponent<DeliveryCarrier>() != null);
+            Check($"Track (SegmentSpawner){(s != null ? $": {s.SegmentPrefabs.Count} chunks" : "")}", s != null);
+            Check("Choice Tunnel prefab", s != null && s.ChoiceTunnelPrefab != null);
+            Check($"Map themes (TrackTheme): {themesSet}/{themeSlots} assigned", themeSlots > 0 && themesSet == themeSlots);
+
+            if (playing && p != null)
+            {
+                var c = p.GetComponent<DeliveryCarrier>();
+                string map = r.ThemeIndex < 0 || p.CurrentTheme == null ? "Dev Map (base moveset)" : p.CurrentTheme.displayName;
+                EditorGUILayout.LabelField(
+                    $"Map: {map}\n" +
+                    $"Speed: {p.ForwardSpeed:0.0} m/s{(p.SpeedLock > 0f ? "  (locked)" : "")}   State: {p.State}\n" +
+                    $"Distance: {p.Distance:0} m   Chunk: {(s != null && s.CurrentSegment != null ? s.CurrentSegment.name : "-")}\n" +
+                    (c != null ? $"Carrying: {c.carriedPackages}   Tips: {c.deliveredTips}   Score: {c.score}" : "Carrying: -"),
+                    EditorStyles.helpBox);
+            }
+            else if (!playing)
+            {
+                int start = r.StartThemeIndex;
+                EditorGUILayout.LabelField($"Next Play starts on: {StageName(r, start)}", EditorStyles.helpBox);
+            }
+        }
+
+        private static void Check(string label, bool ok)
+        {
+            var style = new GUIStyle(EditorStyles.label) { richText = true };
+            EditorGUILayout.LabelField(ok ? $"<color=#3c3>OK</color>   {label}" : $"<color=#e55>MISSING</color>   {label}", style);
+        }
+
+        private static string StageName(DevRunManager r, int index)
+        {
+            if (index < 0) return "Dev Map (base moveset)";
+            if (r.Themes == null || index >= r.Themes.Length || r.Themes[index] == null) return $"Map {index + 1} (slot empty)";
+            return r.Themes[index].displayName;
+        }
+
+        /// <summary>Play Mode: switch now. Edit Mode: set the map the next Play starts on.</summary>
+        private void DrawStageButtons(bool playing, DevRunManager r)
+        {
+            EditorGUILayout.LabelField(playing ? "Stage (switches immediately)" : "Stage (for the next Play)", EditorStyles.boldLabel);
+            int current = playing ? r.ThemeIndex : r.StartThemeIndex;
+            foreach (var (label, index) in Stages)
+            {
+                bool exists = index < 0 || (r.Themes != null && index < r.Themes.Length && r.Themes[index] != null);
+                using (new EditorGUI.DisabledScope(!exists || (playing && r.Player == null)))
+                {
+                    var old = GUI.backgroundColor;
+                    if (index == current) GUI.backgroundColor = new Color(0.55f, 0.8f, 1f);
+                    string text = exists ? label : $"{label}  (no TrackTheme assigned)";
+                    if (GUILayout.Button(text, GUILayout.Height(24f)))
+                    {
+                        if (playing) { r.ApplyTheme(index); lastAction = $"Switched to {StageName(r, index)}."; }
+                        else SetStartStage(r, index);
+                    }
+                    GUI.backgroundColor = old;
+                }
+            }
+        }
+
+        private void SetStartStage(DevRunManager r, int index)
+        {
+            var so = new SerializedObject(r);
+            so.FindProperty("startThemeIndex").intValue = index;
+            so.ApplyModifiedProperties();   // Undo-able, marks the scene dirty (save it to keep the choice).
+            lastAction = $"Next Play starts on {StageName(r, index)}. Save the scene to keep it.";
+        }
+
+        private void DrawTrackControls(DevRunManager r)
+        {
+            EditorGUILayout.LabelField("Track", EditorStyles.boldLabel);
+            bool hasTunnel = r.Spawner != null && r.Spawner.ChoiceTunnelPrefab != null;
+            using (new EditorGUI.DisabledScope(!hasTunnel || r.Player == null || r.Player.IsCrashed))
+            {
+                if (GUILayout.Button(hasTunnel ? "Spawn Choice Tunnel Now" : "Spawn Choice Tunnel Now (no prefab assigned)", GUILayout.Height(24f)))
+                    lastAction = r.SpawnChoiceTunnelNow()
+                        ? "Choice Tunnel laid just ahead: left = Main Street, middle = Frostbite, right = Zero-G."
+                        : "Couldn't spawn the Choice Tunnel.";
+            }
+        }
+
+        private void DrawPlayerControls(DevRunManager r)
+        {
+            var p = r.Player;
+            EditorGUILayout.LabelField("Player", EditorStyles.boldLabel);
+            if (p == null) { EditorGUILayout.HelpBox("No PlayerController assigned on DevRunManager.", MessageType.Warning); return; }
+
+            // Speed: lock to a value, or let the speed curve drive it again.
+            targetSpeed = EditorGUILayout.Slider("Speed (m/s)", targetSpeed, 2f, 60f);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Lock speed")) { p.SpeedLock = targetSpeed; lastAction = $"Speed locked at {targetSpeed:0.0} m/s."; }
+                if (GUILayout.Button("Top speed")) { p.SpeedLock = 0f; p.SetRunTime(p.SpeedRampDuration); lastAction = "Jumped to the top of the speed curve."; }
+                if (GUILayout.Button("Follow curve")) { p.SpeedLock = 0f; lastAction = "Speed follows the curve again."; }
+            }
+
+            // Packages.
+            var carrier = p.GetComponent<DeliveryCarrier>();
+            using (new EditorGUI.DisabledScope(carrier == null))
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                packageCount = Mathf.Max(1, EditorGUILayout.IntField(packageCount, GUILayout.Width(40f)));
+                if (GUILayout.Button($"+{packageCount} Packages")) { carrier.AddPackages(packageCount); lastAction = $"Added {packageCount} test package(s)."; }
+                if (GUILayout.Button("Clear")) { carrier.AddPackages(-carrier.carriedPackages); lastAction = "Emptied the driver's hands."; }
+            }
+
+            // Crash and restart.
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                using (new EditorGUI.DisabledScope(p.IsCrashed))
+                    if (GUILayout.Button("Test Crash / Wipeout", GUILayout.Height(24f)))
+                    {
+                        p.Crash("Stage Tester: test wipeout");
+                        lastAction = "Crashed on purpose.";
+                    }
+                if (GUILayout.Button("Restart Run", GUILayout.Height(24f))) { r.Restart(); lastAction = "Restarted."; }
+            }
+        }
+    }
+}
+#endif

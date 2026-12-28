@@ -5,38 +5,47 @@ using UnityEngine;
 
 namespace DeliveryDriver.Player
 {
-    public enum PlayerState { Running, Airborne, Sliding, Crashed }
+    public enum PlayerState { Running, Jumping, Sliding, Crashed }
 
     /// <summary>
-    /// The delivery driver: auto-runs forward (+Z), switches between 3 lanes, jumps, slides,
-    /// fast-falls, and (on maps that allow it) punches. Moves with a CharacterController, so
-    /// ramps and hills just work (Godot: CharacterBody3D + move_and_slide()).
+    /// The delivery driver: auto-runs forward (+Z) on a speed curve with a hard cap, switches between
+    /// 3 lanes (-1, 0, 1), jumps, slides, fast-falls and (on maps that allow it) punches.
+    /// Moves with a CharacterController (a capsule collider), so ramp wedges just work
+    /// (Godot: CharacterBody3D + move_and_slide()).
     ///
-    /// Per-map rules come from TrackTheme.movement, a set of multipliers on the tuning below.
-    /// Call ApplyTheme() whenever the run switches maps (e.g. leaving a choice tunnel).
+    /// Per-map physics: TrackTheme.movement is applied by ApplyTheme(), which also writes the public
+    /// multiplier fields (laneDamping, jumpForceMultiplier, gravityMultiplier). You can tweak those
+    /// live in the Inspector while playing.
     ///
-    /// Input goes through the public Request...() methods, so keyboard, touch, an AI bot or a
-    /// replay can all drive the same controller.
+    /// Input goes through the public Request...() methods, so keyboard, touch, a bot or a replay can
+    /// all drive the same controller.
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public class PlayerController : MonoBehaviour
     {
         [Header("References")]
-        [SerializeField] private RunSpeed runSpeed;
-        [Tooltip("Mesh root at the feet. Squashed when sliding, leaned on lane changes.")]
+        [Tooltip("Mesh root at the feet. Squashed when sliding, leaned on lane changes, flung on a crash.")]
         [SerializeField] private Transform visualRoot;
         [Tooltip("Read the keyboard via GameInput. Turn off for bots / cutscenes.")]
         [SerializeField] private bool readKeyboard = true;
 
+        [Header("Forward Speed")]
+        [Tooltip("Metres per second at the start of a run.")]
+        [SerializeField, Min(0f)] private float startSpeed = 12f;
+        [Tooltip("Hard cap. Speed never goes above this.")]
+        [SerializeField, Min(0f)] private float maxSpeed = 30f;
+        [Tooltip("Seconds of running to go from start speed to the cap.")]
+        [SerializeField, Min(1f)] private float speedRampDuration = 150f;
+        [Tooltip("Shape of the ramp. X = 0..1 of ramp time, Y = 0..1 from start to max speed.")]
+        [SerializeField] private AnimationCurve speedCurve = new AnimationCurve(new Keyframe(0f, 0f, 0f, 1.7f), new Keyframe(1f, 1f, 0f, 0f));
+        [SerializeField] private bool startRunningOnAwake = true;
+
         [Header("Lanes")]
-        [SerializeField, Min(0.5f)] private float laneWidth = 2.5f;
-        [SerializeField, Range(0, 2)] private int startLane = 1;
+        [SerializeField, Min(0.5f)] private float laneWidth = 3f;
+        [SerializeField, Range(-1, 1)] private int startLane = 0;
         [Tooltip("Seconds to (about 95%) settle into a new lane.")]
         [SerializeField, Min(0.03f)] private float laneChangeTime = 0.16f;
-        [Tooltip("1 = snaps in with no overshoot. Below 1 = springy overshoot. Themes can override.")]
-        [SerializeField, Range(0.2f, 1.5f)] private float laneDamping = 1f;
         [SerializeField] private float maxLeanAngle = 14f;
-        [SerializeField] private float stumbleCooldown = 0.3f;
 
         [Header("Jump")]
         [SerializeField, Min(0.1f)] private float jumpHeight = 1.7f;
@@ -68,25 +77,35 @@ namespace DeliveryDriver.Player
         [SerializeField] private LayerMask punchMask = ~0;
         [SerializeField, Min(0.05f)] private float punchActiveTime = 0.25f;
         [SerializeField, Min(0f)] private float punchCooldown = 0.35f;
-        [Tooltip("Reach in front of the player, in metres.")]
         [SerializeField, Min(0.5f)] private float punchReach = 2.4f;
         [Tooltip("Extra reach per m/s of speed (seconds of look-ahead), so fast punches still land.")]
         [SerializeField, Min(0f)] private float punchLeadTime = 0.06f;
 
-        [Header("Crash")]
-        [Tooltip("How head-on a hit must be to crash (0 = any angle, 1 = perfectly head-on).")]
+        [Header("Crash / Wipeout")]
+        [Tooltip("How head-on a hit must be for a punch to save you (0 = any angle, 1 = dead-on).")]
         [SerializeField, Range(0f, 1f)] private float headOnThreshold = 0.6f;
+        [Tooltip("Share of forward speed the body bounces back off the obstacle with.")]
+        [SerializeField, Range(0f, 1.5f)] private float wipeoutBounce = 0.35f;
+        [SerializeField, Min(0f)] private float wipeoutUpImpulse = 6f;
+        [SerializeField, Min(0f)] private float wipeoutSpin = 12f;
 
         [Header("Theme")]
         [SerializeField] private TrackTheme startingTheme;
+
+        [Header("Per-Map Multipliers (written by ApplyTheme, tweak live)")]
+        [Tooltip("Lane spring damping. 1 = no overshoot. Below 1 = slides past the lane and wobbles back (ice).")]
+        [Range(0.2f, 1.5f)] public float laneDamping = 1f;
+        [Tooltip("x Jump launch speed.")]
+        [Min(0.1f)] public float jumpForceMultiplier = 1f;
+        [Tooltip("x Gravity (rise and fall).")]
+        [Min(0.05f)] public float gravityMultiplier = 1f;
 
         // ---------------------------------------------------------------- events
         public event Action Jumped;
         public event Action Landed;
         public event Action SlideStarted;
         public event Action Punched;
-        public event Action Stumbled;
-        /// <summary>Fires once. The string is the obstacle's crash reason.</summary>
+        /// <summary>Fires once per crash. The string is the obstacle's crash reason.</summary>
         public event Action<string> Crashed;
 
         // ---------------------------------------------------------------- public state
@@ -95,30 +114,46 @@ namespace DeliveryDriver.Player
         public bool IsSliding => slideTimer > 0f;
         public bool IsPunching => punchTimer > 0f;
         public bool IsCrashed => State == PlayerState.Crashed;
+        public bool IsRunning { get; private set; }
+        /// <summary>-1 = left, 0 = middle, 1 = right.</summary>
         public int CurrentLane => targetLane;
         public float VerticalVelocity => verticalVelocity;
+        public float ForwardSpeed { get; private set; }
+        public float MaxSpeed => maxSpeed;
+        /// <summary>0 at start speed, 1 at the cap (FOV kick, music, spawn density...).</summary>
+        public float SpeedNormalized => Mathf.InverseLerp(startSpeed, maxSpeed, ForwardSpeed);
+        public float SpeedRampDuration => speedRampDuration;
+        public float RunTime { get; private set; }
+        /// <summary>Metres travelled this run (unaffected by floating-origin shifts).</summary>
+        public float Distance { get; private set; }
         /// <summary>Height of the last ground stood on. Lets the camera ignore jump bobbing.</summary>
         public float LastGroundY { get; private set; }
         public TrackTheme CurrentTheme { get; private set; }
         public MovementModifiers Modifiers => mods;
-        public float ForwardSpeed => runSpeed != null ? runSpeed.CurrentSpeed : 0f;
         public float LaneWidth => laneWidth;
-        public float LaneX(int lane) => (lane - 1) * laneWidth;
+        public float LaneX(int lane) => Mathf.Clamp(lane, -1, 1) * laneWidth;
 
         // ---------------------------------------------------------------- internals
-        private const int LaneCount = 3;
         private const float GroundedStickVelocity = -2f;
 
         private CharacterController cc;
         private float standingStepOffset;
         private MovementModifiers mods = MovementModifiers.Identity;
-        private int targetLane, previousLane;
+        private int targetLane;
         private float lateralPos, lateralVel;
         private float verticalVelocity;
         private float lastGroundedTime = -99f, jumpRequestTime = -99f, slideRequestTime = -99f;
-        private float slideTimer, punchTimer, punchCooldownTimer, stumbleTimer;
+        private float slideTimer, punchTimer, punchCooldownTimer;
         private bool fastFalling, jumpedSinceGrounded;
         private readonly Collider[] punchHits = new Collider[8];
+
+        // Wipeout ragdoll: the visual root becomes a free physics body on a crash.
+        private Rigidbody visualBody;
+        private Collider visualCollider;
+        private Transform visualParent;
+        private Vector3 visualLocalPos;
+        private bool wipeoutPending;
+        private Vector3 crashNormal = Vector3.back;
 
         // =====================================================================
         // Lifecycle
@@ -130,19 +165,38 @@ namespace DeliveryDriver.Player
             cc.minMoveDistance = 0f;   // Otherwise tiny per-frame moves are silently dropped.
             standingStepOffset = cc.stepOffset;
             SetColliderHeight(standHeight);
-            targetLane = previousLane = startLane;
-            lateralPos = LaneX(startLane);
-            Teleport(new Vector3(lateralPos, transform.position.y, transform.position.z));
+
+            if (visualRoot != null)
+            {
+                visualParent = visualRoot.parent;
+                visualLocalPos = visualRoot.localPosition;
+                visualBody = visualRoot.GetComponent<Rigidbody>();
+                visualCollider = visualRoot.GetComponent<Collider>();
+                // The flung body must not collide with our own CharacterController.
+                Physics.IgnoreLayerCollision(gameObject.layer, visualRoot.gameObject.layer);
+            }
+
+            targetLane = Mathf.Clamp(startLane, -1, 1);
+            Teleport(new Vector3(LaneX(targetLane), transform.position.y, transform.position.z));
+            ForwardSpeed = startSpeed;
             ApplyTheme(startingTheme);
+            if (startRunningOnAwake) BeginRun();
         }
 
         private void Update()
         {
-            if (IsCrashed) return;
+            if (IsCrashed)
+            {
+                // Fling on the frame AFTER the crash: velocities set inside the CharacterController's
+                // hit callback (mid-Move) get dropped by the physics engine.
+                if (wipeoutPending) { wipeoutPending = false; Wipeout(); }
+                return;
+            }
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
 
             if (readKeyboard) ReadKeyboard();
+            TickSpeed(dt);
             TickTimers(dt);
 
             bool grounded = IsGrounded;
@@ -154,16 +208,17 @@ namespace DeliveryDriver.Player
             if (IsPunching) PunchSweep();
 
             // ---- move (Godot: move_and_slide). OnControllerColliderHit fires during this call.
-            Vector3 delta = new Vector3(lateralPos - transform.position.x, verticalVelocity * dt, ForwardSpeed * dt);
+            float forward = IsRunning ? ForwardSpeed * dt : 0f;
+            Vector3 delta = new Vector3(lateralPos - transform.position.x, verticalVelocity * dt, forward);
             CollisionFlags flags = cc.Move(delta);
-            if (IsCrashed) return;   // A head-on hit during Move ended the run.
+            if (IsCrashed) return;   // A hit during Move ended the run.
 
             if ((flags & CollisionFlags.Above) != 0 && verticalVelocity > 0f) verticalVelocity = 0f;
 
             bool nowGrounded = (flags & CollisionFlags.Below) != 0;
             if (!nowGrounded && grounded && verticalVelocity <= 0f) nowGrounded = SnapToGround();
 
-            // Blocked sideways (e.g. pinned against a wall): stop pushing into it.
+            // Blocked sideways (e.g. pinned against a curb): stop pushing into it.
             if (Mathf.Abs(transform.position.x - lateralPos) > 0.05f)
             {
                 lateralPos = transform.position.x;
@@ -172,6 +227,48 @@ namespace DeliveryDriver.Player
 
             UpdateGroundState(nowGrounded);
             UpdateVisual();
+        }
+
+        // =====================================================================
+        // Speed (lives on the player, so it carries over when the map changes)
+        // =====================================================================
+
+        public void BeginRun()
+        {
+            IsRunning = true;
+            RunTime = 0f;
+            Distance = 0f;
+            ForwardSpeed = startSpeed;
+        }
+
+        /// <summary>Jump to a point on the speed curve (resume a run, debugging, tests).</summary>
+        public void SetRunTime(float seconds)
+        {
+            RunTime = Mathf.Max(0f, seconds);
+            ForwardSpeed = SpeedAt(RunTime);
+        }
+
+        private float SpeedAt(float t) =>
+            Mathf.Min(maxSpeed, Mathf.LerpUnclamped(startSpeed, maxSpeed, speedCurve.Evaluate(Mathf.Clamp01(t / speedRampDuration))));
+
+        /// <summary>Dev/testing: hold forward speed at this value (m/s). 0 = follow the speed curve.</summary>
+        public float SpeedLock { get; set; }
+
+        private void TickSpeed(float dt)
+        {
+            if (!IsRunning) return;
+            RunTime += dt;
+            ForwardSpeed = SpeedLock > 0f ? SpeedLock : SpeedAt(RunTime);
+            Distance += ForwardSpeed * dt;
+        }
+
+        /// <summary>Right-click the PlayerController component > Open Stage Tester. Editor-only, compiled out of builds.</summary>
+        [ContextMenu("Open Stage Tester")]
+        private void OpenStageTester()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.ExecuteMenuItem("Tools/Delivery Runner/Stage Tester");
+#endif
         }
 
         // =====================================================================
@@ -190,10 +287,7 @@ namespace DeliveryDriver.Player
         public void RequestLaneChange(int direction)
         {
             if (IsCrashed) return;
-            int next = Mathf.Clamp(targetLane + Math.Sign(direction), 0, LaneCount - 1);
-            if (next == targetLane) return;   // Later: wall-bump stumble at the road edge.
-            previousLane = targetLane;
-            targetLane = next;
+            targetLane = Mathf.Clamp(targetLane + Math.Sign(direction), -1, 1);
         }
 
         public void RequestJump() { if (!IsCrashed) jumpRequestTime = Time.time; }
@@ -218,21 +312,28 @@ namespace DeliveryDriver.Player
             ApplyModifiers(theme != null ? theme.movement : null);
         }
 
+        /// <summary>
+        /// Applies a map's modifiers and converts its designer-friendly "x jump height / x airtime"
+        /// into the public force/gravity multipliers: v = 2h/t and g = 2h/t^2, so
+        /// jumpForce = H / T and gravity = H / T^2.
+        /// </summary>
         public void ApplyModifiers(MovementModifiers modifiers)
         {
             mods = modifiers ?? MovementModifiers.Identity;
+            float h = mods.jumpHeightMultiplier, t = mods.airtimeMultiplier;
+            jumpForceMultiplier = h / t;
+            gravityMultiplier = h / (t * t);
+            laneDamping = mods.overrideLaneDamping ? mods.laneDamping : 1f;
             if (!mods.Has(ThemeAbility.Punch)) punchTimer = 0f;
         }
 
-        // Effective (base x theme) values.
-        private float EffJumpHeight => jumpHeight * mods.jumpHeightMultiplier;
-        private float EffTimeToApex => timeToApex * mods.airtimeMultiplier;
-        private float RiseGravity => 2f * EffJumpHeight / (EffTimeToApex * EffTimeToApex);   // h = g t^2 / 2
-        private float JumpVelocity => RiseGravity * EffTimeToApex;                            // v = g t
+        // Effective values.
+        private float BaseGravity => 2f * jumpHeight / (timeToApex * timeToApex);   // h = g t^2 / 2
+        private float RiseGravity => BaseGravity * gravityMultiplier;
+        private float JumpVelocity => BaseGravity * timeToApex * jumpForceMultiplier;  // v = g t
         private float EffFallGravityMultiplier => fallGravityMultiplier * mods.fallGravityMultiplier;
         private float EffMaxFallSpeed => maxFallSpeed * mods.maxFallSpeedMultiplier;
         private float EffLaneChangeTime => laneChangeTime * mods.laneChangeTimeMultiplier;
-        private float EffLaneDamping => mods.overrideLaneDamping ? mods.laneDamping : laneDamping;
 
         // =====================================================================
         // Movement pieces
@@ -242,7 +343,6 @@ namespace DeliveryDriver.Player
         {
             punchTimer = Mathf.Max(0f, punchTimer - dt);
             punchCooldownTimer = Mathf.Max(0f, punchCooldownTimer - dt);
-            stumbleTimer = Mathf.Max(0f, stumbleTimer - dt);
 
             if (slideTimer > 0f)
             {
@@ -278,7 +378,7 @@ namespace DeliveryDriver.Player
             }
             else if (!fastFalling)
             {
-                // Fast-fall. Stays buffered-by-flag, so we slide the moment we land.
+                // Fast-fall. Remembered by the flag, so we slide the moment we land.
                 slideRequestTime = -99f;
                 fastFalling = true;
                 verticalVelocity = Mathf.Min(verticalVelocity, -fastFallSpeed);
@@ -300,24 +400,24 @@ namespace DeliveryDriver.Player
 
         /// <summary>
         /// Lateral motion is a damped spring pulling toward the target lane's X.
-        /// Damping 1 = crisp, no overshoot (default). Ice lowers damping and slows the spring,
-        /// so the driver keeps sliding past the lane and wobbles back: you must steer earlier.
+        /// laneDamping 1 = crisp, no overshoot. Ice lowers it and slows the spring, so the driver
+        /// keeps sliding past the lane and wobbles back: you must steer earlier.
         /// </summary>
         private void UpdateLateral(float dt)
         {
             float target = LaneX(targetLane);
-            float omega = 4.74f / EffLaneChangeTime;   // Critically damped spring reaches 95% at t = 4.74 / omega.
-            float zeta = EffLaneDamping;
+            float omega = 4.74f / EffLaneChangeTime;   // A critically damped spring reaches 95% at t = 4.74 / omega.
             int steps = Mathf.CeilToInt(dt / (1f / 240f));   // Sub-steps keep a stiff spring stable at low FPS.
             float h = dt / steps;
             for (int i = 0; i < steps; i++)
             {
-                float accel = omega * omega * (target - lateralPos) - 2f * zeta * omega * lateralVel;
+                float accel = omega * omega * (target - lateralPos) - 2f * laneDamping * omega * lateralVel;
                 lateralVel += accel * h;
                 lateralPos += lateralVel * h;
             }
         }
 
+        /// <summary>Keeps the controller on the surface when running down a wedge or over a crest.</summary>
         private bool SnapToGround()
         {
             Vector3 origin = transform.position + Vector3.up * 0.1f;
@@ -344,7 +444,7 @@ namespace DeliveryDriver.Player
                     if (slideOnLand) StartSlide();
                 }
             }
-            State = IsSliding ? PlayerState.Sliding : (IsGrounded ? PlayerState.Running : PlayerState.Airborne);
+            State = IsSliding ? PlayerState.Sliding : (IsGrounded ? PlayerState.Running : PlayerState.Jumping);
         }
 
         // =====================================================================
@@ -370,8 +470,7 @@ namespace DeliveryDriver.Player
             cc.height = height;
             cc.center = new Vector3(0f, height * 0.5f, 0f);   // Pivot stays at the feet.
             // The CharacterController lifts itself by stepOffset while it moves (that's how it climbs
-            // kerbs). While sliding that lift would push the short collider up into DUCK signs, so
-            // sliding uses a tiny step offset.
+            // kerbs). While sliding that lift would push the short capsule up into DUCK signs.
             cc.stepOffset = height < standHeight ? slideStepOffset : standingStepOffset;
         }
 
@@ -399,56 +498,91 @@ namespace DeliveryDriver.Player
         }
 
         // =====================================================================
-        // Collisions & crash
+        // Collisions, crash, respawn
         // =====================================================================
 
         /// <summary>Called by CharacterController.Move for every surface it touches.</summary>
         private void OnControllerColliderHit(ControllerColliderHit hit)
         {
-            if (IsCrashed || hit.normal.y > 0.7f) return;   // Floors and obstacle tops are fine.
+            if (IsCrashed || hit.normal.y > 0.7f) return;   // Floors, ramps and obstacle tops are fine.
             if (!hit.collider.TryGetComponent(out Obstacle obstacle)) return;
 
+            // A punch only saves you from a head-on hit with something punchable.
             bool headOn = Vector3.Dot(hit.normal, Vector3.back) >= headOnThreshold;
-            if (headOn)
-            {
-                if (IsPunching && obstacle is IPunchable p && p.CanBePunched) { p.Punch(Vector3.forward); return; }
-                Crash(obstacle.CrashReason);
-            }
-            else if (Mathf.Abs(hit.normal.x) > 0.5f && stumbleTimer <= 0f && previousLane != targetLane)
-            {
-                // Clipped the side of something mid lane-change: bounce back to where we came from.
-                stumbleTimer = stumbleCooldown;
-                targetLane = previousLane;   // previousLane == targetLane now: no ping-pong stumbles.
-                lateralVel *= -0.3f;
-                Stumbled?.Invoke();
-            }
+            if (headOn && IsPunching && obstacle is IPunchable p && p.CanBePunched) { p.Punch(Vector3.forward); return; }
+
+            // Any other contact (head-on, side-swipe while changing lanes, bonk from below) ends the run.
+            Crash(headOn ? obstacle.CrashReason : $"{obstacle.CrashReason} (side-swiped it)", hit.normal);
         }
 
-        public void Crash(string reason = "Unspecified delivery incident")
+        /// <summary>End the run. awayFromHit = direction to bounce the body (the hit surface's normal).</summary>
+        public void Crash(string reason = "Unspecified delivery incident", Vector3? awayFromHit = null)
         {
             if (IsCrashed) return;
+            Vector3 n = awayFromHit ?? Vector3.back;
+            n.y = 0f;
+            crashNormal = n.sqrMagnitude > 0.01f ? n.normalized : Vector3.back;
             State = PlayerState.Crashed;
+            IsRunning = false;
             slideTimer = punchTimer = 0f;
-            if (visualRoot != null) visualRoot.localRotation = Quaternion.Euler(-80f, 0f, 25f);   // Placeholder flop until the ragdoll exists.
+            wipeoutPending = true;
             Crashed?.Invoke(reason);
         }
 
+        /// <summary>Placeholder ragdoll: the body flies off as one rigid box with a spin.</summary>
+        private void Wipeout()
+        {
+            if (visualRoot == null) return;
+            if (visualBody == null) { visualRoot.localRotation = Quaternion.Euler(-80f, 0f, 25f); return; }
+
+            cc.enabled = false;   // The run is over: nothing may pin the flung body.
+            visualRoot.SetParent(null, true);
+            visualRoot.position += Vector3.up * 0.15f + crashNormal * 0.3f;   // Start clear of the road and the obstacle.
+            if (visualCollider != null) visualCollider.enabled = true;
+            visualBody.isKinematic = false;
+            StartCoroutine(FlingNextPhysicsStep());
+        }
+
+        /// <summary>A body that only just stopped being kinematic ignores velocity until the next physics step.</summary>
+        private System.Collections.IEnumerator FlingNextPhysicsStep()
+        {
+            // Bounce off whatever we hit, pop up, and tumble.
+            Vector3 v = crashNormal * (ForwardSpeed * wipeoutBounce + 2f) + Vector3.up * wipeoutUpImpulse;
+            Vector3 spin = new Vector3(-wipeoutSpin, UnityEngine.Random.Range(-1f, 1f) * wipeoutSpin * 0.5f, UnityEngine.Random.Range(-1f, 1f) * wipeoutSpin);
+            yield return new WaitForFixedUpdate();
+            if (!IsCrashed || visualBody == null || visualBody.isKinematic) yield break;
+            visualBody.linearVelocity = v;
+            visualBody.angularVelocity = spin;
+        }
+
         /// <summary>Un-crash and put the driver back on the road (revive item, tests).</summary>
-        public void Respawn(Vector3 position, int lane = 1)
+        public void Respawn(Vector3 position, int lane = 0)
         {
             State = PlayerState.Running;
+            wipeoutPending = false;
             verticalVelocity = 0f;
             lateralVel = 0f;
             fastFalling = false;
-            slideTimer = punchTimer = punchCooldownTimer = stumbleTimer = 0f;
+            slideTimer = punchTimer = punchCooldownTimer = 0f;
             jumpRequestTime = slideRequestTime = -99f;
+            cc.enabled = true;
             SetColliderHeight(standHeight);
-            targetLane = previousLane = Mathf.Clamp(lane, 0, LaneCount - 1);
+            targetLane = Mathf.Clamp(lane, -1, 1);
             Teleport(new Vector3(LaneX(targetLane), position.y, position.z));
-            if (visualRoot != null) { visualRoot.localRotation = Quaternion.identity; visualRoot.localScale = Vector3.one; }
+
+            if (visualRoot != null)
+            {
+                if (visualBody != null) { visualBody.isKinematic = true; }
+                if (visualCollider != null) visualCollider.enabled = false;
+                visualRoot.SetParent(visualParent, false);
+                visualRoot.localPosition = visualLocalPos;
+                visualRoot.localRotation = Quaternion.identity;
+                visualRoot.localScale = Vector3.one;
+            }
+            IsRunning = true;
         }
 
-        /// <summary>Move instantly (respawn, floating-origin shift, test-track loop).</summary>
+        /// <summary>Move instantly (respawn, floating-origin shift).</summary>
         public void Teleport(Vector3 position)
         {
             bool was = cc.enabled;
@@ -476,9 +610,9 @@ namespace DeliveryDriver.Player
         private void OnDrawGizmosSelected()
         {
             Gizmos.color = Color.yellow;
-            for (int i = 0; i < LaneCount; i++)
+            for (int lane = -1; lane <= 1; lane++)
             {
-                Vector3 p = new Vector3(LaneX(i), transform.position.y + 0.05f, transform.position.z);
+                Vector3 p = new Vector3(LaneX(lane), transform.position.y + 0.05f, transform.position.z);
                 Gizmos.DrawLine(p, p + Vector3.forward * 10f);
             }
             if (Application.isPlaying && IsPunching)

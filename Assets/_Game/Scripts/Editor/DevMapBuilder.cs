@@ -1,0 +1,771 @@
+using System.Collections.Generic;
+using System.IO;
+using DeliveryDriver.Core;
+using DeliveryDriver.Player;
+using DeliveryDriver.Track;
+using DeliveryDriver.UI;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+
+namespace DeliveryDriver.EditorTools
+{
+    /// <summary>
+    /// Generates the greybox Dev Map from code:
+    ///   - URP setup, physics layers, the 3 TrackTheme assets (only if missing, your tuning is kept)
+    ///   - colour-coded dev materials (no textures)
+    ///   - 9 handcrafted 40 m chunk prefabs in Prefabs/DevChunks
+    ///   - Scenes/DevMap.unity with the player, chase camera, SegmentSpawner, run manager and HUD
+    ///
+    /// Menu: Delivery Driver > Build Dev Map.
+    /// Headless: Unity.exe -batchmode -quit -projectPath ... -executeMethod DeliveryDriver.EditorTools.DevMapBuilder.BuildBatch
+    /// Re-running overwrites the chunk prefabs and the scene, so copy any you hand-edit to a new name first.
+    ///
+    /// COLOUR GUIDE: grey = road, green = ramps/hills, blue = raised platforms, red = hazards,
+    /// orange-red = punch walls, yellow = Tip / item-box spawn markers.
+    /// </summary>
+    public static class DevMapBuilder
+    {
+        public const string Root = "Assets/_Game";
+        public const string ScenePath = Root + "/Scenes/DevMap.unity";
+
+        /// <summary>Bump when the generated content changes; the editor then regenerates it once (DevMapAutoOpen).</summary>
+        public const int Version = 2;   // 2 = packages, houses, choice tunnel
+        public const string VersionFile = "ProjectSettings/DeliveryDriver_DevMapVersion.txt";
+
+        public static bool IsUpToDate =>
+            File.Exists(ScenePath) && File.Exists(VersionFile) && File.ReadAllText(VersionFile).Trim() == Version.ToString();
+        private const string LegacyScenePath = Root + "/Scenes/Greybox_Runner.unity";
+        private const string ChunkFolder = Root + "/Prefabs/DevChunks";
+        private const string ThemeFolder = Root + "/ScriptableObjects/Themes";
+
+        private const float LaneWidth = 3f;
+        private const float RoadWidth = 10.5f;
+        private const float ChunkLength = 40f;
+        private const float ObstacleWidth = 2.6f;
+
+        private static int groundLayer, obstacleLayer, playerLayer, pickupLayer;
+        private static readonly Dictionary<string, Material> mats = new Dictionary<string, Material>();
+
+        [MenuItem("Delivery Driver/Build Dev Map", priority = 10)]
+        public static void BuildMenu()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode)
+            {
+                EditorUtility.DisplayDialog("Delivery Driver", "Stop Play mode first, then rebuild the Dev Map.", "OK");
+                return;
+            }
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            Build();
+        }
+
+        public static void BuildBatch()
+        {
+            Build();
+            Debug.Log("[DeliveryDriver] Dev Map built OK.");
+        }
+
+        public static void Build()
+        {
+            mats.Clear();
+            foreach (var f in new[] { "Scenes", "Materials", "Prefabs/DevChunks", "Settings", "ScriptableObjects/Themes", "Art" })
+                EnsureFolder($"{Root}/{f}");
+
+            PlayerSettings.colorSpace = ColorSpace.Linear;
+            PlayerSettings.productName = "Delivery Driver";
+            PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
+            PlayerSettings.defaultScreenWidth = 1600;
+            PlayerSettings.defaultScreenHeight = 900;
+            PlayerSettings.resizableWindow = true;
+            SetupUrp();
+            SetupLayers();
+
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            if (File.Exists(LegacyScenePath)) AssetDatabase.DeleteAsset(LegacyScenePath);
+
+            // Assets made AFTER NewScene: opening a scene unloads unreferenced fresh assets.
+            var themes = BuildThemes();
+            var chunks = BuildChunks();
+            var tunnel = BuildChoiceTunnel(themes);
+
+            // ---- Light
+            var sun = new GameObject("Sun").AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.intensity = 1.3f;
+            sun.shadows = LightShadows.Soft;
+            sun.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.8f, 0.8f, 0.8f);
+            RenderSettings.ambientEquatorColor = new Color(0.55f, 0.55f, 0.55f);
+            RenderSettings.ambientGroundColor = new Color(0.3f, 0.3f, 0.3f);
+            RenderSettings.skybox = null;
+
+            // ---- Player, camera, track, run
+            var player = BuildPlayer(themes[0]);
+
+            var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
+            var cam = camGo.AddComponent<Camera>();
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = themes[0].skyColor;
+            cam.farClipPlane = 450f;
+            cam.nearClipPlane = 0.2f;
+            camGo.transform.position = new Vector3(0f, 3.6f, -7.2f);
+            Set(camGo.AddComponent<ChaseCamera>(), "player", player);
+
+            var track = new GameObject("Track (SegmentSpawner)");
+            var spawner = track.AddComponent<SegmentSpawner>();
+            Set(spawner, "player", player);
+            Set(spawner, "viewCamera", camGo.transform);
+            SetArray(spawner, "segmentPrefabs", chunks.ToArray());
+            Set(spawner, "startSegment", chunks[0]);
+            Set(spawner, "choiceTunnelPrefab", tunnel);
+
+            var run = new GameObject("DevRun");
+            var manager = run.AddComponent<DevRunManager>();
+            Set(manager, "player", player);
+            Set(manager, "spawner", spawner);
+            Set(manager, "viewCamera", cam);
+            SetArray(manager, "themes", themes);
+            Set(run.AddComponent<GreyboxDebugHud>(), "run", manager);
+
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+            AssetDatabase.SaveAssets();
+            File.WriteAllText(VersionFile, Version.ToString());
+        }
+
+        // =====================================================================
+        // Chunks (each 40 m, entrance z 0 / exit z 40 at y 0, first and last 4 m flat)
+        // Lanes: -1 / 0 / 1  =  x -3 / 0 / +3
+        // =====================================================================
+
+        private static List<TrackSegment> BuildChunks()
+        {
+            var list = new List<TrackSegment>();
+
+            // 1. Start / breather chunk: open road and Tip markers.
+            var c = new Chunk("Easy_OpenRoad", SegmentDifficulty.Easy);
+            Tips(c, -1, 8f, 18f); Tips(c, 0, 14f, 26f); Tips(c, 1, 22f, 32f);
+            ItemBox(c, 0, 32f);
+            PackageRow(c, 1, 0f, 6f, 9f, 12f); PackageRow(c, -1, 0f, 22f, 25f, 28f);
+            House(c, -1, 12f); House(c, 1, 28f);
+            list.Add(c.Save());
+
+            // 2. Jump practice.
+            c = new Chunk("Easy_Hurdles", SegmentDifficulty.Easy);
+            Low(c, 0, 12f);
+            Low(c, -1, 26f); Low(c, 1, 26f);
+            Tips(c, 0, 16f, 24f, 1f); Tips(c, -1, 9f, 15f, 2.2f);
+            PackageRow(c, 1, 0f, 8f, 11f, 14f); PackageRow(c, 0, 0f, 29f, 32f);
+            House(c, -1, 28f); House(c, 1, 14f);
+            list.Add(c.Save());
+
+            // 3. Slide practice.
+            c = new Chunk("Easy_DuckSigns", SegmentDifficulty.Easy);
+            High(c, -1, 12f); High(c, 0, 12f);
+            High(c, 1, 26f); Low(c, 0, 26f);
+            Tips(c, 1, 8f, 16f); ItemBox(c, -1, 22f);
+            PackageRow(c, -1, 0f, 16f, 19f); PackageRow(c, 1, 0f, 30f, 33f);
+            House(c, -1, 28f); House(c, 1, 12f);
+            list.Add(c.Save());
+
+            // 4. Weave between blocks.
+            c = new Chunk("Medium_Slalom", SegmentDifficulty.Medium);
+            Block(c, -1, 8f); Block(c, 0, 8f);
+            Block(c, 0, 28f); Block(c, 1, 28f);
+            Low(c, -1, 34f);
+            Tips(c, 1, 5f, 11f); Tips(c, -1, 16f, 24f);
+            PackageRow(c, 0, 0f, 15f, 18f, 21f);
+            House(c, 1, 12f); House(c, -1, 28f);
+            list.Add(c.Save());
+
+            // 5. Overpass: ramp up, raised platform with a block, ramp down.
+            c = new Chunk("Medium_Overpass", SegmentDifficulty.Medium);
+            Wedge(c, "RampUp", 4f, 12f, 2f, 0f, LaneWidth * 3f, "Ramp");
+            Platform(c, 12f, 28f, 2f, 0f, LaneWidth * 3f);
+            Wedge(c, "RampDown", 36f, 28f, 2f, 0f, LaneWidth * 3f, "Ramp");
+            Block(c, 0, 20f, 2f);
+            Tips(c, -1, 14f, 26f, 3f); Tips(c, 1, 14f, 26f, 3f);
+            PackageRow(c, 0, 2f, 24f, 27f);
+            House(c, -1, 30f); House(c, 1, 30f);
+            list.Add(c.Save());
+
+            // 6. Rolling hill with blocks on the crest: centre lane is the way through.
+            c = new Chunk("Medium_Hill", SegmentDifficulty.Medium);
+            Wedge(c, "HillUp", 4f, 20f, 1.5f, 0f, LaneWidth * 3f, "Ramp");
+            Wedge(c, "HillDown", 36f, 20f, 1.5f, 0f, LaneWidth * 3f, "Ramp");
+            Block(c, -1, 20f, 1f); Block(c, 1, 20f, 1f);
+            Tips(c, 0, 10f, 30f, 2.4f);
+            ItemBox(c, 0, 20f, 2.8f);
+            PackageRow(c, -1, z => (z - 4f) / 16f * 1.5f, 8f, 11f, 14f);
+            PackageRow(c, 1, z => (36f - z) / 16f * 1.5f, 26f, 29f, 32f);
+            House(c, 1, 12f); House(c, -1, 28f);
+            list.Add(c.Save());
+
+            // 7. Parked delivery truck in the centre lane: ride it, or dodge the side-lane hazards.
+            c = new Chunk("Hard_Truck", SegmentDifficulty.Hard);
+            Wedge(c, "TruckRamp", 6f, 12f, 2.2f, 0f, ObstacleWidth, "Ramp");
+            var truck = Box("DeliveryTruck", c.Obstacles, new Vector3(0f, 1.1f, 23f), new Vector3(ObstacleWidth, 2.2f, 22f), "Block", obstacleLayer);
+            Reason(truck.AddComponent<Obstacle>(), "Rear-ended a fellow courier");
+            High(c, -1, 14f); Low(c, -1, 27f);
+            Block(c, 1, 18f); High(c, 1, 30f);
+            Tips(c, 0, 13f, 33f, 3.2f);
+            PackageRow(c, -1, 0f, 18f, 21f); PackageRow(c, 1, 0f, 22f, 25f);
+            House(c, -1, 30f); House(c, 1, 10f);
+            list.Add(c.Save());
+
+            // 8. Main Street punch wall (hidden on maps without Punch), then a mixed row.
+            c = new Chunk("Hard_PunchWall", SegmentDifficulty.Hard);
+            var wall = Box("BreakableBarrier", c.Obstacles, new Vector3(0f, 2.5f, 14f), new Vector3(LaneWidth * 3f + 0.6f, 5f, 0.6f), "Breakable", obstacleLayer);
+            Reason(wall.AddComponent<BreakableBarrier>(), "Failed to punch through a load-bearing plot device");
+            Block(c, -1, 28f); High(c, 0, 28f); Low(c, 1, 28f);
+            Tips(c, 0, 18f, 24f);
+            PackageRow(c, -1, 0f, 18f, 21f, 24f); PackageRow(c, 1, 0f, 31f, 34f);
+            House(c, 1, 20f); House(c, -1, 32f);
+            list.Add(c.Save());
+
+            // 9. Gauntlet: jump, slide, switch, jump.
+            c = new Chunk("Hard_Gauntlet", SegmentDifficulty.Hard);
+            // At top speed a jump carries ~20 m, so after row 1: fast-fall (S), switch lane, slide.
+            Low(c, -1, 6f); Low(c, 0, 6f); Low(c, 1, 6f);
+            High(c, -1, 21f); Block(c, 0, 21f); High(c, 1, 21f);
+            Block(c, -1, 34f); Low(c, 0, 34f); Block(c, 1, 34f);
+            ItemBox(c, 0, 28f);
+            PackageRow(c, -1, 0f, 12f, 15f); PackageRow(c, 1, 0f, 12f, 15f);
+            House(c, -1, 28f); House(c, 1, 28f);
+            list.Add(c.Save());
+
+            return list;
+        }
+
+        /// <summary>
+        /// Special chunk (not in the random list): three coloured gates, one per lane, each switching
+        /// to a different map. Lane -1 = map 0, lane 0 = map 1, lane 1 = map 2.
+        /// </summary>
+        private static TrackSegment BuildChoiceTunnel(TrackTheme[] themes)
+        {
+            var c = new Chunk("Special_ChoiceTunnel", SegmentDifficulty.Easy);
+            var tunnelGo = new GameObject("ChoiceTunnel");
+            tunnelGo.transform.SetParent(c.Root.transform, false);
+            tunnelGo.AddComponent<ChoiceTunnel>();
+
+            const float gateZ = 20f;
+            string[] mats = { "GateA", "GateB", "GateC" };
+            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            for (int lane = -1; lane <= 1; lane++)
+            {
+                int map = lane + 1;
+                string label = new[] { "MAIN ST", "FROSTBITE", "ZERO-G" }[map];
+                float x = LX(lane);
+
+                // Coloured run-up strip, an arch (two posts + header) and the gate trigger.
+                Prim(PrimitiveType.Cube, "RunUpStrip", tunnelGo.transform, new Vector3(x, 0.012f, gateZ - 8f), new Vector3(2.4f, 0.02f, 14f), mats[map]);
+                foreach (float px in new[] { x - 1.4f, x + 1.4f })
+                    Prim(PrimitiveType.Cube, "GatePost", tunnelGo.transform, new Vector3(px, 2.2f, gateZ), new Vector3(0.2f, 4.4f, 0.4f), mats[map]);
+                Prim(PrimitiveType.Cube, "GateHeader", tunnelGo.transform, new Vector3(x, 4.9f, gateZ), new Vector3(3f, 1.2f, 0.5f), mats[map]);
+
+                var gate = new GameObject($"Gate_Lane{lane}_Map{map}") { layer = pickupLayer };
+                gate.transform.SetParent(tunnelGo.transform, false);
+                gate.transform.localPosition = new Vector3(x, 4f, gateZ);
+                var trigger = gate.AddComponent<BoxCollider>();
+                trigger.isTrigger = true;
+                trigger.size = new Vector3(2.9f, 8f, 1f);
+                Set(gate.AddComponent<ChoiceGate>(), "mapIndex", map);
+
+                if (font != null)
+                {
+                    var text = new GameObject("Label");
+                    text.transform.SetParent(tunnelGo.transform, false);
+                    text.transform.localPosition = new Vector3(x, 4.9f, gateZ - 0.3f);
+                    var tm = text.AddComponent<TextMesh>();
+                    tm.text = label;
+                    tm.font = font;
+                    tm.fontSize = 64;
+                    tm.fontStyle = FontStyle.Bold;
+                    tm.characterSize = 0.06f;
+                    tm.anchor = TextAnchor.MiddleCenter;
+                    tm.alignment = TextAlignment.Center;
+                    tm.color = Color.white;
+                    text.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+                }
+            }
+            return c.Save();
+        }
+
+        /// <summary>One chunk under construction.</summary>
+        private class Chunk
+        {
+            public readonly string Name;
+            public readonly GameObject Root;
+            public readonly TrackSegment Segment;
+            public readonly Transform Geometry, Obstacles, Slots;
+            public readonly List<Renderer> Road = new List<Renderer>();
+            public readonly List<Transform> TipSlots = new List<Transform>();
+            public readonly List<Transform> ItemSlots = new List<Transform>();
+            public readonly List<Transform> PackageSlots = new List<Transform>();
+            public readonly List<Transform> HouseSlots = new List<Transform>();
+
+            public Chunk(string name, SegmentDifficulty difficulty)
+            {
+                Name = name;
+                Root = new GameObject(name);
+                Segment = Root.AddComponent<TrackSegment>();
+                Set(Segment, "chunkLength", ChunkLength);
+                Set(Segment, "difficulty", (int)difficulty);
+                Geometry = Child("Geometry");
+                Obstacles = Child("Obstacles");
+                Slots = Child("SpawnSlots");
+
+                Road.Add(Box("Road", Geometry, new Vector3(0f, -0.5f, ChunkLength * 0.5f), new Vector3(RoadWidth, 1f, ChunkLength), "Road", groundLayer).GetComponent<Renderer>());
+                foreach (float x in new[] { -LaneWidth * 0.5f, LaneWidth * 0.5f })
+                    Box("LaneLine", Geometry, new Vector3(x, 0.01f, ChunkLength * 0.5f), new Vector3(0.08f, 0.02f, ChunkLength - 1.5f), "LaneLine", 0, collider: false);
+                foreach (float x in new[] { -RoadWidth * 0.5f + 0.3f, RoadWidth * 0.5f - 0.3f })
+                    Box("Curb", Geometry, new Vector3(x, 0.12f, ChunkLength * 0.5f), new Vector3(0.6f, 0.25f, ChunkLength), "Curb", groundLayer);
+            }
+
+            private Transform Child(string n)
+            {
+                var t = new GameObject(n).transform;
+                t.SetParent(Root.transform, false);
+                return t;
+            }
+
+            public TrackSegment Save()
+            {
+                SetArray(Segment, "roadRenderers", Road.ToArray());
+                SetArray(Segment, "tipSlots", TipSlots.ToArray());
+                SetArray(Segment, "itemBoxSlots", ItemSlots.ToArray());
+                SetArray(Segment, "packageSlots", PackageSlots.ToArray());
+                SetArray(Segment, "houseSlots", HouseSlots.ToArray());
+                foreach (var p in Segment.Validate()) Debug.LogWarning($"[DevMapBuilder] {Name}: {p}");
+                var prefab = PrefabUtility.SaveAsPrefabAsset(Root, $"{ChunkFolder}/{Name}.prefab");
+                Object.DestroyImmediate(Root);
+                return prefab.GetComponent<TrackSegment>();
+            }
+        }
+
+        private static float LX(int lane) => lane * LaneWidth;
+
+        private static void Low(Chunk c, int lane, float z) =>
+            Reason(Box("LowBarrier", c.Obstacles, new Vector3(LX(lane), 0.45f, z), new Vector3(ObstacleWidth, 0.9f, 0.4f), "Low", obstacleLayer).AddComponent<Obstacle>(),
+                "Tripped over a barrier rated for ankles");
+
+        private static void High(Chunk c, int lane, float z)
+        {
+            float x = LX(lane);
+            Reason(Box("DuckSign", c.Obstacles, new Vector3(x, 1.1f + 1.45f, z), new Vector3(ObstacleWidth, 2.9f, 0.3f), "High", obstacleLayer).AddComponent<Obstacle>(),
+                "Read the 'DUCK' sign with your face");
+            foreach (float px in new[] { x - ObstacleWidth * 0.5f, x + ObstacleWidth * 0.5f })
+                Box("SignPost", c.Obstacles, new Vector3(px, 0.55f, z), new Vector3(0.12f, 1.1f, 0.12f), "High", 0, collider: false);
+        }
+
+        private static void Block(Chunk c, int lane, float z, float baseY = 0f) =>
+            Reason(Box("Block", c.Obstacles, new Vector3(LX(lane), baseY + 1.5f, z), new Vector3(ObstacleWidth, 3f, 3f), "Block", obstacleLayer).AddComponent<Obstacle>(),
+                "Attempted to deliver through a solid object");
+
+        private static void Platform(Chunk c, float z0, float z1, float height, float x, float width) =>
+            Box("Platform", c.Geometry, new Vector3(x, height * 0.5f, (z0 + z1) * 0.5f), new Vector3(width, height, z1 - z0), "Platform", groundLayer);
+
+        /// <summary>A row of small yellow Tip markers in one lane: one spawn slot, toggled as a group.</summary>
+        private static void Tips(Chunk c, int lane, float z0, float z1, float y = 1f)
+        {
+            var slot = new GameObject($"TipSlot_L{lane}_{z0:0}").transform;
+            slot.SetParent(c.Slots, false);
+            for (float z = z0; z <= z1 + 0.01f; z += 2f)
+                Prim(PrimitiveType.Cube, "Tip", slot, new Vector3(LX(lane), y, z), new Vector3(0.35f, 0.35f, 0.35f), "Tip").transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
+            c.TipSlots.Add(slot);
+        }
+
+        /// <summary>A yellow item-box (Priority Mystery Parcel) spawn marker.</summary>
+        private static void ItemBox(Chunk c, int lane, float z, float y = 1.2f)
+        {
+            var slot = new GameObject($"ItemBoxSlot_L{lane}_{z:0}").transform;
+            slot.SetParent(c.Slots, false);
+            Prim(PrimitiveType.Cube, "ItemBox", slot, new Vector3(LX(lane), y, z), new Vector3(0.8f, 0.8f, 0.8f), "ItemBox");
+            c.ItemSlots.Add(slot);
+        }
+
+        /// <summary>A row of brown/yellow package pickups in one lane: one spawn slot, toggled as a group.</summary>
+        private static void PackageRow(Chunk c, int lane, float groundY, params float[] zs) => PackageRow(c, lane, _ => groundY, zs);
+
+        private static void PackageRow(Chunk c, int lane, System.Func<float, float> groundAt, params float[] zs)
+        {
+            var slot = new GameObject($"PackageSlot_L{lane}_{zs[0]:0}").transform;
+            slot.SetParent(c.Slots, false);
+            foreach (float z in zs)
+            {
+                var root = new GameObject("Package") { layer = pickupLayer };
+                root.transform.SetParent(slot, false);
+                root.transform.localPosition = new Vector3(LX(lane), groundAt(z) + 0.6f, z);
+                var trigger = root.AddComponent<BoxCollider>();   // Generous: catches running, sliding and small hops.
+                trigger.isTrigger = true;
+                trigger.center = new Vector3(0f, 0.2f, 0f);
+                trigger.size = new Vector3(1.8f, 1.6f, 1.2f);
+                var visual = new GameObject("Visual").transform;
+                visual.SetParent(root.transform, false);
+                Prim(PrimitiveType.Cube, "Box", visual, Vector3.zero, new Vector3(0.55f, 0.45f, 0.55f), "Package");
+                Prim(PrimitiveType.Cube, "Tape", visual, Vector3.zero, new Vector3(0.57f, 0.47f, 0.14f), "Tape");
+                Set(root.AddComponent<PackagePickup>(), "visual", visual);
+            }
+            c.PackageSlots.Add(slot);
+        }
+
+        /// <summary>
+        /// A purple House/Porch just outside the road edge (side -1 = left, +1 = right). Its trigger
+        /// zone and lilac drop strip cover that side's outer lane.
+        /// </summary>
+        private static void House(Chunk c, int side, float z)
+        {
+            var root = new GameObject(side < 0 ? $"House_Left_{z:0}" : $"House_Right_{z:0}") { layer = pickupLayer }.transform;
+            root.SetParent(c.Slots, false);
+            root.localPosition = new Vector3(side * 8.6f, 0f, z);
+            root.localRotation = side < 0 ? Quaternion.identity : Quaternion.Euler(0f, 180f, 0f);   // Local +x faces the road.
+
+            var zone = root.gameObject.AddComponent<BoxCollider>();
+            zone.isTrigger = true;
+            zone.center = new Vector3(4.3f, 3.5f, 0f);    // World x 7.0 .. 1.6 from centre: the outer lane (even on platforms / mid-jump).
+            zone.size = new Vector3(5.4f, 7f, 8f);
+
+            var house = Prim(PrimitiveType.Cube, "House", root, new Vector3(0f, 1.25f, 0f), new Vector3(3f, 3.5f, 3.4f), "House");
+            var roofA = WedgeObject("Roof", root, new Vector3(-1.7f, 3f, 0f), Quaternion.Euler(0f, 90f, 0f), new Vector3(3.6f, 1.3f, 1.7f), "Roof");
+            var roofB = WedgeObject("Roof", root, new Vector3(1.7f, 3f, 0f), Quaternion.Euler(0f, -90f, 0f), new Vector3(3.6f, 1.3f, 1.7f), "Roof");
+            Prim(PrimitiveType.Cube, "Door", root, new Vector3(1.52f, 0.95f, 0f), new Vector3(0.06f, 1.6f, 1f), "Door");
+            var porch = Prim(PrimitiveType.Cube, "Porch", root, new Vector3(1.95f, 0.1f, 0f), new Vector3(0.9f, 0.2f, 1.8f), "Porch");
+            Prim(PrimitiveType.Cube, "DropZone", root, new Vector3(5.6f, 0.012f, 0f), new Vector3(2.4f, 0.02f, 7.6f), "DropZone");
+            var landing = new GameObject("LandingPoint").transform;
+            landing.SetParent(root, false);
+            landing.localPosition = new Vector3(1.95f, 0.45f, 0f);
+
+            var target = root.gameObject.AddComponent<DeliveryTarget>();
+            Set(target, "landingPoint", landing);
+            SetArray(target, "flashRenderers", new[] { house.GetComponent<Renderer>(), roofA.GetComponent<Renderer>(), roofB.GetComponent<Renderer>(), porch.GetComponent<Renderer>() });
+            c.HouseSlots.Add(root);
+        }
+
+        /// <summary>
+        /// A solid triangular wedge (ramp) on the road: height 0 at zLow, full height at zHigh.
+        /// zHigh before zLow = a downward ramp.
+        /// </summary>
+        private static void Wedge(Chunk c, string name, float zLow, float zHigh, float height, float x, float width, string mat)
+        {
+            var go = WedgeObject(name, c.Geometry, new Vector3(x, 0f, zLow),
+                zHigh >= zLow ? Quaternion.identity : Quaternion.Euler(0f, 180f, 0f),
+                new Vector3(width, height, Mathf.Abs(zHigh - zLow)), mat);
+            go.layer = groundLayer;
+            var col = go.AddComponent<MeshCollider>();
+            col.sharedMesh = WedgeMesh();
+            col.convex = true;
+        }
+
+        private static GameObject WedgeObject(string name, Transform parent, Vector3 pos, Quaternion rot, Vector3 scale, string mat)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = rot;
+            go.transform.localScale = scale;
+            go.AddComponent<MeshFilter>().sharedMesh = WedgeMesh();
+            go.AddComponent<MeshRenderer>().sharedMaterial = Mat(mat);
+            return go;
+        }
+
+        /// <summary>Unit triangular prism: x -0.5..0.5, rises from y 0 at z 0 to y 1 at z 1.</summary>
+        private static Mesh WedgeMesh()
+        {
+            const string path = Root + "/Art/GB_Wedge.asset";
+            var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+            if (existing != null) return existing;
+
+            Vector3 a = new Vector3(-0.5f, 0, 0), b = new Vector3(0.5f, 0, 0), cc = new Vector3(0.5f, 0, 1), d = new Vector3(-0.5f, 0, 1);
+            Vector3 e = new Vector3(-0.5f, 1, 1), f = new Vector3(0.5f, 1, 1);
+            var verts = new List<Vector3>();
+            var norms = new List<Vector3>();
+            var tris = new List<int>();
+
+            // Each face gets its own vertices so the shading stays flat and crisp.
+            void Face(Vector3 outward, params Vector3[] p)
+            {
+                Vector3 n = Vector3.Cross(p[1] - p[0], p[2] - p[0]).normalized;
+                if (Vector3.Dot(n, outward) < 0f) { System.Array.Reverse(p); n = -n; }
+                int start = verts.Count;
+                foreach (var v in p) { verts.Add(v); norms.Add(n); }
+                for (int i = 1; i < p.Length - 1; i++) { tris.Add(start); tris.Add(start + i); tris.Add(start + i + 1); }
+            }
+
+            Face(Vector3.down, a, b, cc, d);                 // bottom
+            Face(Vector3.forward, d, cc, f, e);              // tall back face
+            Face(new Vector3(0, 1, -1), a, b, f, e);         // slope (the driving surface)
+            Face(Vector3.left, a, d, e);                     // left triangle
+            Face(Vector3.right, b, cc, f);                   // right triangle
+
+            var mesh = new Mesh { name = "GB_Wedge" };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            AssetDatabase.CreateAsset(mesh, path);
+            return mesh;
+        }
+
+        // =====================================================================
+        // Player
+        // =====================================================================
+
+        private static PlayerController BuildPlayer(TrackTheme theme)
+        {
+            var go = new GameObject("Player") { layer = playerLayer };
+            var cc = go.AddComponent<CharacterController>();
+            cc.height = 1.8f;
+            cc.radius = 0.4f;
+            cc.center = new Vector3(0f, 0.9f, 0f);
+            cc.slopeLimit = 50f;
+            cc.stepOffset = 0.35f;
+            cc.skinWidth = 0.04f;
+            cc.minMoveDistance = 0f;
+            go.transform.position = new Vector3(0f, 0.05f, 0f);
+
+            // Visual root: boxes only. Its kinematic Rigidbody + disabled box collider become the
+            // placeholder ragdoll on a crash.
+            var visual = new GameObject("VisualRoot") { layer = playerLayer }.transform;
+            visual.SetParent(go.transform, false);
+            var rb = visual.gameObject.AddComponent<Rigidbody>();
+            rb.isKinematic = true;
+            rb.mass = 70f;
+            var body = visual.gameObject.AddComponent<BoxCollider>();
+            body.center = new Vector3(0f, 0.95f, 0.1f);
+            body.size = new Vector3(0.7f, 1.9f, 0.6f);
+            body.enabled = false;
+
+            Prim(PrimitiveType.Cube, "Legs", visual, new Vector3(0f, 0.4f, 0f), new Vector3(0.55f, 0.8f, 0.35f), "Driver");
+            Prim(PrimitiveType.Cube, "Torso", visual, new Vector3(0f, 1.15f, 0f), new Vector3(0.7f, 0.7f, 0.42f), "Driver");
+            Prim(PrimitiveType.Cube, "Head", visual, new Vector3(0f, 1.65f, 0f), new Vector3(0.36f, 0.32f, 0.36f), "Head");
+            Prim(PrimitiveType.Cube, "CapBrim", visual, new Vector3(0f, 1.82f, 0.1f), new Vector3(0.42f, 0.06f, 0.56f), "Head");
+            var held = Prim(PrimitiveType.Cube, "Package", visual, new Vector3(0f, 1.1f, 0.42f), new Vector3(0.55f, 0.45f, 0.45f), "Package");
+
+            var pc = go.AddComponent<PlayerController>();
+            Set(pc, "visualRoot", visual);
+            Set(pc, "startingTheme", theme);
+            SetMask(pc, "groundMask", (1 << groundLayer) | (1 << obstacleLayer));
+            SetMask(pc, "punchMask", 1 << obstacleLayer);
+
+            var carrier = go.AddComponent<DeliveryCarrier>();
+            Set(carrier, "projectileMaterial", Mat("Package"));
+            Set(carrier, "carriedVisual", held);
+            return pc;
+        }
+
+        // =====================================================================
+        // Themes (created once; edit the assets freely afterwards)
+        // =====================================================================
+
+        private static TrackTheme[] BuildThemes()
+        {
+            Theme("MainStreet", t =>
+            {
+                t.themeId = "main_street"; t.displayName = "Main Street"; t.subtitle = "Cape & Collaterals";
+                t.mechanicName = "Punch Through";
+                t.mechanicDescription = "Hero-grade barriers block every lane. They can't be jumped, slid under or dodged: punch through them (E).";
+                t.unlockedByDefault = true; t.unlockCost = 0;
+                t.movement.abilities = ThemeAbility.Punch;
+                t.groundColor = new Color(0.27f, 0.27f, 0.3f); t.skyColor = new Color(0.58f, 0.74f, 0.92f);
+                t.fogColor = new Color(0.7f, 0.8f, 0.92f); t.fogDensity = 0.006f;
+            });
+            Theme("FrostbiteBoulevard", t =>
+            {
+                t.themeId = "frostbite_boulevard"; t.displayName = "Frostbite Boulevard"; t.subtitle = "Perma-Waxed";
+                t.mechanicName = "Slippery Momentum";
+                t.mechanicDescription = "Lane changes are slower and slide past the lane before settling. Steer early.";
+                t.unlockCost = 500;
+                t.movement.laneChangeTimeMultiplier = 1.9f; t.movement.overrideLaneDamping = true; t.movement.laneDamping = 0.5f;
+                t.groundColor = new Color(0.78f, 0.9f, 0.97f); t.skyColor = new Color(0.82f, 0.9f, 0.97f);
+                t.fogColor = new Color(0.9f, 0.95f, 1f); t.fogDensity = 0.012f;
+            });
+            Theme("ZeroGStripMall", t =>
+            {
+                t.themeId = "zero_g_strip_mall"; t.displayName = "Zero-G Strip Mall"; t.subtitle = "Orbit & Overcharge";
+                t.mechanicName = "High-Float Leap";
+                t.mechanicDescription = "About twice the jump height, long hang time, slow descent.";
+                t.unlockCost = 1000;
+                t.movement.jumpHeightMultiplier = 2f; t.movement.airtimeMultiplier = 1.7f;
+                t.movement.fallGravityMultiplier = 0.45f; t.movement.maxFallSpeedMultiplier = 0.5f;
+                t.groundColor = new Color(0.35f, 0.3f, 0.45f); t.skyColor = new Color(0.04f, 0.03f, 0.1f);
+                t.fogColor = new Color(0.08f, 0.05f, 0.18f); t.fogDensity = 0.004f;
+            });
+            AssetDatabase.SaveAssets();
+            return new[]
+            {
+                AssetDatabase.LoadAssetAtPath<TrackTheme>($"{ThemeFolder}/MainStreet.asset"),
+                AssetDatabase.LoadAssetAtPath<TrackTheme>($"{ThemeFolder}/FrostbiteBoulevard.asset"),
+                AssetDatabase.LoadAssetAtPath<TrackTheme>($"{ThemeFolder}/ZeroGStripMall.asset"),
+            };
+        }
+
+        private static void Theme(string file, System.Action<TrackTheme> init)
+        {
+            string path = $"{ThemeFolder}/{file}.asset";
+            if (AssetDatabase.LoadAssetAtPath<TrackTheme>(path) != null) return;
+            var t = ScriptableObject.CreateInstance<TrackTheme>();
+            init(t);
+            AssetDatabase.CreateAsset(t, path);
+        }
+
+        // =====================================================================
+        // Geometry + material helpers
+        // =====================================================================
+
+        private static GameObject Box(string name, Transform parent, Vector3 pos, Vector3 size, string mat, int layer, bool collider = true)
+        {
+            var go = Prim(PrimitiveType.Cube, name, parent, pos, size, mat, collider);
+            go.layer = layer;
+            return go;
+        }
+
+        private static GameObject Prim(PrimitiveType type, string name, Transform parent, Vector3 localPos, Vector3 scale, string mat, bool collider = false)
+        {
+            var go = GameObject.CreatePrimitive(type);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = scale;
+            go.GetComponent<Renderer>().sharedMaterial = Mat(mat);
+            if (!collider) Object.DestroyImmediate(go.GetComponent<Collider>());
+            return go;
+        }
+
+        /// <summary>Dev colour guide. Plain URP Lit colours, no textures.</summary>
+        private static Material Mat(string name)
+        {
+            if (mats.TryGetValue(name, out var m)) return m;
+            string path = $"{Root}/Materials/DM_{name}.mat";
+            m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null)
+            {
+                m = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                AssetDatabase.CreateAsset(m, path);
+            }
+            Color c = name switch
+            {
+                "Road" => new Color(0.5f, 0.5f, 0.5f),          // grey (tinted per map, stays neutral)
+                "LaneLine" => new Color(0.92f, 0.92f, 0.92f),
+                "Curb" => new Color(0.35f, 0.35f, 0.35f),
+                "Ramp" => new Color(0.25f, 0.72f, 0.35f),       // green: ramps / hills
+                "Platform" => new Color(0.25f, 0.45f, 0.85f),   // blue: raised platforms
+                "Low" => new Color(0.95f, 0.2f, 0.16f),         // red: jump over
+                "High" => new Color(1f, 0.45f, 0.42f),          // light red: slide under
+                "Block" => new Color(0.62f, 0.06f, 0.06f),      // dark red: dodge
+                "Breakable" => new Color(0.92f, 0.35f, 0.1f),   // orange-red: punch through
+                "Tip" => new Color(1f, 0.88f, 0.1f),            // yellow: Tip markers
+                "ItemBox" => new Color(1f, 0.72f, 0.05f),       // amber-yellow: item box markers
+                "Driver" => new Color(0.22f, 0.22f, 0.24f),
+                "Head" => new Color(0.5f, 0.5f, 0.52f),
+                "Package" => new Color(0.6f, 0.4f, 0.2f),       // cardboard brown: packages
+                "Tape" => new Color(1f, 0.85f, 0.15f),          // yellow parcel tape
+                "House" => new Color(0.52f, 0.34f, 0.78f),      // purple: delivery houses
+                "Roof" => new Color(0.32f, 0.2f, 0.5f),
+                "Door" => new Color(0.2f, 0.12f, 0.3f),
+                "Porch" => new Color(0.78f, 0.68f, 0.9f),
+                "DropZone" => new Color(0.72f, 0.6f, 0.92f),    // lilac strip: the porch's delivery zone
+                "GateA" => new Color(0.95f, 0.55f, 0.15f),      // choice gate: Main Street (orange)
+                "GateB" => new Color(0.55f, 0.88f, 1f),         // choice gate: Frostbite (ice cyan)
+                "GateC" => new Color(0.2f, 0.15f, 0.45f),       // choice gate: Zero-G (deep indigo)
+                _ => new Color(0.5f, 0.5f, 0.5f),
+            };
+            m.SetColor("_BaseColor", c);
+            m.SetTexture("_BaseMap", null);
+            m.SetFloat("_Smoothness", 0.15f);
+            EditorUtility.SetDirty(m);
+            mats[name] = m;
+            return m;
+        }
+
+        // =====================================================================
+        // Project setup
+        // =====================================================================
+
+        private static void SetupUrp()
+        {
+            string rendererPath = $"{Root}/Settings/DeliveryDriver_URP_Renderer.asset";
+            string assetPath = $"{Root}/Settings/DeliveryDriver_URP.asset";
+            var asset = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(assetPath);
+            if (asset == null)
+            {
+                var renderer = AssetDatabase.LoadAssetAtPath<UniversalRendererData>(rendererPath);
+                if (renderer == null)
+                {
+                    renderer = ScriptableObject.CreateInstance<UniversalRendererData>();
+                    AssetDatabase.CreateAsset(renderer, rendererPath);
+                    var post = AssetDatabase.LoadAssetAtPath<Object>("Packages/com.unity.render-pipelines.universal/Runtime/Data/PostProcessData.asset");
+                    if (post != null)
+                    {
+                        var so = new SerializedObject(renderer);
+                        var p = so.FindProperty("postProcessData");
+                        if (p != null) { p.objectReferenceValue = post; so.ApplyModifiedPropertiesWithoutUndo(); }
+                    }
+                }
+                asset = UniversalRenderPipelineAsset.Create(renderer);
+                AssetDatabase.CreateAsset(asset, assetPath);
+            }
+            GraphicsSettings.defaultRenderPipeline = asset;
+            QualitySettings.renderPipeline = null;
+            AssetDatabase.SaveAssets();
+        }
+
+        private static void SetupLayers()
+        {
+            var tm = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/TagManager.asset")[0]);
+            var layers = tm.FindProperty("layers");
+            string[] wanted = { "Ground", "Obstacle", "Player", "Pickup" };
+            for (int i = 0; i < wanted.Length; i++) layers.GetArrayElementAtIndex(8 + i).stringValue = wanted[i];
+            tm.ApplyModifiedPropertiesWithoutUndo();
+            groundLayer = 8; obstacleLayer = 9; playerLayer = 10; pickupLayer = 11;
+        }
+
+        private static void EnsureFolder(string path)
+        {
+            if (AssetDatabase.IsValidFolder(path)) return;
+            string parent = Path.GetDirectoryName(path)!.Replace('\\', '/');
+            EnsureFolder(parent);
+            AssetDatabase.CreateFolder(parent, Path.GetFileName(path));
+        }
+
+        // =====================================================================
+        // Inspector-field helpers (private [SerializeField]s are set through SerializedObject)
+        // =====================================================================
+
+        private static void Reason(Obstacle o, string reason) => Set(o, "crashReason", reason);
+
+        private static void Set(Object target, string prop, object value)
+        {
+            var so = new SerializedObject(target);
+            var p = so.FindProperty(prop);
+            if (p == null) { Debug.LogError($"[DeliveryDriver] {target.GetType().Name}.{prop} not found"); return; }
+            switch (value)
+            {
+                case Object o: p.objectReferenceValue = o; break;
+                case float f: p.floatValue = f; break;
+                case int i: if (p.propertyType == SerializedPropertyType.Enum) p.enumValueIndex = i; else p.intValue = i; break;
+                case bool b: p.boolValue = b; break;
+                case string s: p.stringValue = s; break;
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetMask(Object target, string prop, int mask)
+        {
+            var so = new SerializedObject(target);
+            so.FindProperty(prop).intValue = mask;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static void SetArray<T>(Object target, string prop, T[] values) where T : Object
+        {
+            var so = new SerializedObject(target);
+            var p = so.FindProperty(prop);
+            p.arraySize = values.Length;
+            for (int i = 0; i < values.Length; i++) p.GetArrayElementAtIndex(i).objectReferenceValue = values[i];
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+    }
+}
