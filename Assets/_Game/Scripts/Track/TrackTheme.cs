@@ -1,0 +1,41 @@
+using DeliveryDriver.Core;
+using UnityEngine;
+
+namespace DeliveryDriver.Track
+{
+    /// <summary>
+    /// Everything that makes a map a map, as a data asset: name, unlock cost, physics rules, look.
+    /// Gameplay code only ever reads a TrackTheme; adding a 4th map = making a new asset, no code.
+    /// (Godot: a custom Resource saved as .tres.)
+    /// Create one with right-click > Create > Delivery Driver > Track Theme.
+    /// </summary>
+    [CreateAssetMenu(menuName = "Delivery Driver/Track Theme", fileName = "TrackTheme")]
+    public class TrackTheme : ScriptableObject
+    {
+        [Header("Identity")]
+        public string themeId = "main_street";
+        public string displayName = "Main Street";
+        public string subtitle = "Cape & Collaterals";
+        public string mechanicName = "Punch Through";
+        [TextArea(2, 4)] public string mechanicDescription;
+
+        [Header("Unlock")]
+        public bool unlockedByDefault = false;
+        [Tooltip("Delivery Stars needed to unlock this map.")]
+        [Min(0)] public int unlockCost = 500;
+
+        [Header("Movement Rules")]
+        public MovementModifiers movement = new MovementModifiers();
+
+        [Header("Greybox Look")]
+        public Color groundColor = new Color(0.3f, 0.3f, 0.32f);
+        public Color laneLineColor = Color.white;
+        public Color skyColor = new Color(0.6f, 0.75f, 0.9f);
+        public Color fogColor = new Color(0.7f, 0.8f, 0.9f);
+        [Range(0f, 0.05f)] public float fogDensity = 0.008f;
+
+        // Later: chunk prefab lists, obstacle mix, item box odds, music, skybox...
+
+        public string FullName => string.IsNullOrEmpty(subtitle) ? displayName : $"{displayName}: {subtitle}";
+    }
+}

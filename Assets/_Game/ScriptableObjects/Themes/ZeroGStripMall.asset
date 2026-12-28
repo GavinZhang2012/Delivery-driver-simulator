@@ -1,0 +1,35 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 402ad25dd9987a5469a3cd6cc31a9c24, type: 3}
+  m_Name: ZeroGStripMall
+  m_EditorClassIdentifier: Assembly-CSharp::DeliveryDriver.Track.TrackTheme
+  themeId: zero_g_strip_mall
+  displayName: Zero-G Strip Mall
+  subtitle: Orbit & Overcharge
+  mechanicName: High-Float Leap
+  mechanicDescription: About twice the jump height, long hang time, slow descent.
+  unlockedByDefault: 0
+  unlockCost: 1000
+  movement:
+    abilities: 0
+    laneChangeTimeMultiplier: 1
+    overrideLaneDamping: 0
+    laneDamping: 1
+    jumpHeightMultiplier: 2
+    airtimeMultiplier: 1.7
+    fallGravityMultiplier: 0.45
+    maxFallSpeedMultiplier: 0.5
+  groundColor: {r: 0.35, g: 0.3, b: 0.45, a: 1}
+  laneLineColor: {r: 0.4, g: 1, b: 0.9, a: 1}
+  skyColor: {r: 0.04, g: 0.03, b: 0.1, a: 1}
+  fogColor: {r: 0.08, g: 0.05, b: 0.18, a: 1}
+  fogDensity: 0.004
