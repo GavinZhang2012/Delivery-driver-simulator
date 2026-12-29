@@ -21,6 +21,8 @@ namespace DeliveryDriver.Track
         public bool IsBroken { get; private set; }
         public bool CanBePunched => !IsBroken;
         public event Action<BreakableBarrier> Broken;
+        /// <summary>Any barrier anywhere broke (camera shake, sounds). Listeners unsubscribe in OnDisable.</summary>
+        public static event Action<BreakableBarrier> AnyBroken;
 
         private void Awake()
         {
@@ -35,6 +37,7 @@ namespace DeliveryDriver.Track
             col.enabled = false;
             foreach (var r in visuals) r.enabled = false;
             Broken?.Invoke(this);
+            AnyBroken?.Invoke(this);
             // Later: pooled debris burst + "POW" decal.
         }
 

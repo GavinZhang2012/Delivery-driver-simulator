@@ -40,6 +40,7 @@ namespace DeliveryDriver.Dev
             for (int i = 0; i < args.Length - 1; i++)
                 if (args[i] == "-ddplay")
                 {
+                    UpgradeManager.ResetAll();   // Bot prefix only: the player's real upgrades are untouched.
                     var go = new GameObject("DevPlaythrough");
                     go.AddComponent<DevPlaythrough>().folder = args[i + 1];
                     DontDestroyOnLoad(go);
@@ -56,6 +57,9 @@ namespace DeliveryDriver.Dev
             run = FindAnyObjectByType<DevRunManager>();
             player = run.Player;
             spawner = run.Spawner;
+            // No ? boxes: an Espresso or Drone (invincible) could carry the bot through an impossible chunk.
+            var parcels = spawner.GetComponent<MysteryParcelDirector>();
+            if (parcels != null) parcels.ChancePerChunk = 0f;
             spawner.DebugCycleAll();
 
             int chunks = spawner.SegmentPrefabs.Count;
@@ -78,6 +82,7 @@ namespace DeliveryDriver.Dev
             player.Respawn(new Vector3(0f, 0.05f, player.transform.position.z), 0);
             player.BeginRun();
             player.SetRunTime(topSpeed ? player.SpeedRampDuration : 0f);
+            if (run.Ramp != null) { if (topSpeed) run.Ramp.SkipToMax(); else run.Ramp.ResetRamp(); }   // Cap speed + tightest reaction time.
             spawner.DebugCycleAll();
             spawner.Rebuild();
             lanePlan = int.MinValue;
@@ -88,7 +93,7 @@ namespace DeliveryDriver.Dev
             float t0 = Time.time;
             driving = true;
             float nextBeat = Time.time;
-            while (!player.IsCrashed && player.Distance - startDistance < goal && Time.time - t0 < 90f)
+            while (!player.IsCrashed && player.Distance - startDistance < goal && Time.time - t0 < 240f)
             {
                 if (Time.time >= nextBeat)
                 {
@@ -132,7 +137,7 @@ namespace DeliveryDriver.Dev
                     if (!o.isActiveAndEnabled) continue;
                     var col = o.GetComponent<Collider>();
                     if (!col.enabled) continue;
-                    Bounds b = col.bounds;
+                    Bounds b = o is MovingHazard mh ? mh.SweepBounds : col.bounds;   // Oncoming: avoid its whole path.
                     if (b.max.z < front - 0.8f || b.min.z - front > look) continue;
                     ahead.Add(new Info { b = b, kind = Classify(o, b, groundY), lane = LaneOf(b) });
                 }
@@ -242,8 +247,8 @@ namespace DeliveryDriver.Dev
 
         private IEnumerator Watchdog()
         {
-            yield return new WaitForSecondsRealtime(320f);
-            Log("FAIL watchdog: over 320 s");
+            yield return new WaitForSecondsRealtime(1200f);
+            Log("FAIL watchdog: over 1200 s");
             File.WriteAllLines(Path.Combine(folder, "playthrough.txt"), log);
             Application.Quit();
         }

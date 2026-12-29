@@ -27,6 +27,8 @@ namespace DeliveryDriver.Core
         [SerializeField] private bool showTitle = true;
         [Tooltip("Seconds after the crash before the Shift Terminated panel appears (lets the wipeout play).")]
         [SerializeField, Min(0f)] private float gameOverDelay = 1.1f;
+        [Tooltip("Seconds (real time) to ease Time.timeScale down to 0 when pausing. Controls lock instantly.")]
+        [SerializeField, Min(0f)] private float pauseEaseTime = 0.12f;
 
         public State Current { get; private set; } = State.Running;
         public event Action<State> StateChanged;
@@ -43,6 +45,16 @@ namespace DeliveryDriver.Core
         public static bool SkipTitleOnNextLoad { get; set; }
         /// <summary>Show the title on the next load even in bot mode (the autotest checks the title).</summary>
         public static bool ForceTitleOnNextLoad { get; set; }
+        /// <summary>A menu panel (Settings, Shop) is open on top: Esc/P belong to it, not to pause/resume.</summary>
+        public static bool OverlayOpen
+        {
+            get => overlayOpen;
+            set { if (overlayOpen && !value) overlayClosedFrame = Time.frameCount; overlayOpen = value; }
+        }
+        private static bool overlayOpen;
+        private static int overlayClosedFrame = -1;
+        /// <summary>True while an overlay is open, and on the frame one closed (its Esc mustn't also resume).</summary>
+        public static bool OverlayBlocksKeys => overlayOpen || overlayClosedFrame == Time.frameCount;
 
         public PlayerController Player => run != null ? run.Player : null;
 
@@ -55,6 +67,9 @@ namespace DeliveryDriver.Core
         {
             SkipTitleOnNextLoad = false;
             ForceTitleOnNextLoad = false;
+            overlayOpen = false;
+            overlayClosedFrame = -1;
+            GameInput.GameplayBlocked = false;
             BotMode = false;
             foreach (string a in Environment.GetCommandLineArgs())
                 if (a == "-ddtest" || a == "-ddplay") BotMode = true;
@@ -80,15 +95,21 @@ namespace DeliveryDriver.Core
         {
             if (Player != null) Player.Crashed -= OnCrashed;
             Time.timeScale = 1f;
+            GameInput.GameplayBlocked = false;
+            OverlayOpen = false;
         }
 
         private void Update()
         {
-            if (GameInput.PausePressed)
+            if (GameInput.PausePressed && !OverlayBlocksKeys)
             {
                 if (Current == State.Running) Pause();
                 else if (Current == State.Paused) Resume();
             }
+
+            // Pausing eases time to a stop (real time); the controls were already locked in SetState.
+            if (Current == State.Paused && Time.timeScale > 0f)
+                Time.timeScale = pauseEaseTime <= 0f ? 0f : Mathf.MoveTowards(Time.timeScale, 0f, Time.unscaledDeltaTime / pauseEaseTime);
 
             if (pendingGameOver && Time.unscaledTime - crashTime >= gameOverDelay)
             {
@@ -171,7 +192,10 @@ namespace DeliveryDriver.Core
         private void SetState(State next)
         {
             Current = next;
-            Time.timeScale = next == State.Title || next == State.Paused ? 0f : 1f;
+            // Title freezes at once; Paused eases down in Update; everything else runs at full speed.
+            if (next != State.Paused) Time.timeScale = next == State.Title ? 0f : 1f;
+            else if (pauseEaseTime <= 0f) Time.timeScale = 0f;
+            GameInput.GameplayBlocked = next != State.Running;
             StateChanged?.Invoke(next);
         }
     }

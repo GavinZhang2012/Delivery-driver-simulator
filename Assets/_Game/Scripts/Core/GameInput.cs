@@ -20,11 +20,19 @@ namespace DeliveryDriver.Core
     {
         private static bool Down(KeyCode a) => Input.GetKeyDown(a);
 
-        public static bool LeftPressed => Down(KeyCode.A) || Down(KeyCode.LeftArrow);
-        public static bool RightPressed => Down(KeyCode.D) || Down(KeyCode.RightArrow);
-        public static bool JumpPressed => Down(KeyCode.Space) || Down(KeyCode.W) || Down(KeyCode.UpArrow);
-        public static bool SlidePressed => Down(KeyCode.S) || Down(KeyCode.DownArrow) || Down(KeyCode.LeftControl);
-        public static bool PunchPressed => Down(KeyCode.E) || Down(KeyCode.F) || (Input.GetMouseButtonDown(0) && !PointerOverUI);
+        /// <summary>
+        /// Set by GameFlow while the run isn't live (title, pause, game over): the runner's controls read
+        /// as not pressed, so a key tapped in a menu never jumps or switches lanes behind it.
+        /// </summary>
+        public static bool GameplayBlocked { get; set; }
+
+        private static bool Play(bool pressed) => pressed && !GameplayBlocked;
+
+        public static bool LeftPressed => Play(Down(KeyCode.A) || Down(KeyCode.LeftArrow));
+        public static bool RightPressed => Play(Down(KeyCode.D) || Down(KeyCode.RightArrow));
+        public static bool JumpPressed => Play(Down(KeyCode.Space) || Down(KeyCode.W) || Down(KeyCode.UpArrow));
+        public static bool SlidePressed => Play(Down(KeyCode.S) || Down(KeyCode.DownArrow) || Down(KeyCode.LeftControl));
+        public static bool PunchPressed => Play(Down(KeyCode.E) || Down(KeyCode.F) || (Input.GetMouseButtonDown(0) && !PointerOverUI));
         public static bool RestartPressed => Down(KeyCode.R);
         public static bool PausePressed => Down(KeyCode.Escape) || Down(KeyCode.P);
 

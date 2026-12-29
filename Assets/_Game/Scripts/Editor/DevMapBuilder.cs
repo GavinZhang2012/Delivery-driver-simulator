@@ -33,7 +33,7 @@ namespace DeliveryDriver.EditorTools
         public const string ScenePath = Root + "/Scenes/DevMap.unity";
 
         /// <summary>Bump when the generated content changes; the editor then regenerates it once (DevMapAutoOpen).</summary>
-        public const int Version = 10;   // 10 = game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
+        public const int Version = 12;   // 12 = ~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
         public const string VersionFile = "ProjectSettings/DeliveryDriver_DevMapVersion.txt";
 
         public static bool IsUpToDate =>
@@ -116,6 +116,7 @@ namespace DeliveryDriver.EditorTools
             cam.nearClipPlane = 0.2f;
             camGo.transform.position = new Vector3(0f, 3.6f, -7.2f);
             Set(camGo.AddComponent<ChaseCamera>(), "player", player);
+            Set(camGo.AddComponent<CameraJuice>(), "player", player);   // Speed FOV, Espresso punch, shake.
 
             var track = new GameObject("Track (SegmentSpawner)");
             var spawner = track.AddComponent<SegmentSpawner>();
@@ -136,6 +137,9 @@ namespace DeliveryDriver.EditorTools
             Set(manager, "spawner", spawner);
             Set(manager, "viewCamera", cam);
             SetArray(manager, "themes", themes);
+            var ramp = run.AddComponent<DifficultyRamp>();
+            Set(ramp, "player", player);
+            Set(ramp, "spawner", spawner);
             Set(run.AddComponent<GreyboxDebugHud>(), "run", manager);
             var flow = run.AddComponent<GameFlow>();
             Set(flow, "run", manager);
@@ -248,6 +252,7 @@ namespace DeliveryDriver.EditorTools
             Houses(c);
             list.Add(c.Save());
 
+            BuildPatternChunks(list);   // DevMapBuilder.Patterns.cs: weaves, rhythms, squeezes, oncoming vans, breathers.
             return list;
         }
 
@@ -257,7 +262,7 @@ namespace DeliveryDriver.EditorTools
         /// </summary>
         private static TrackSegment BuildChoiceTunnel(TrackTheme[] themes)
         {
-            var c = new Chunk("Special_ChoiceTunnel", SegmentDifficulty.Easy);
+            var c = new Chunk("Special_ChoiceTunnel", SegmentDifficulty.Easy) { AutoFill = false };
             var tunnelGo = new GameObject("ChoiceTunnel");
             tunnelGo.transform.SetParent(c.Root.transform, false);
             tunnelGo.AddComponent<ChoiceTunnel>();
@@ -343,8 +348,12 @@ namespace DeliveryDriver.EditorTools
                 return t;
             }
 
+            /// <summary>Fill every clear 3 m spot in each lane with an extra package position (off for the Choice Tunnel).</summary>
+            public bool AutoFill = true;
+
             public TrackSegment Save()
             {
+                if (AutoFill) AutoPackageSpots(this);
                 SetArray(Segment, "roadRenderers", Road.ToArray());
                 SetArray(Segment, "packageSlots", PackageSlots.ToArray());
                 SetArray(Segment, "houseSlots", HouseSlots.ToArray());
@@ -461,9 +470,10 @@ namespace DeliveryDriver.EditorTools
         /// A full street: a house every 8 m on both sides (z 4, 12, 20, 28, 36), so the spacing carries
         /// on seamlessly into the next chunk. All red; the DeliveryDirector turns its addresses purple.
         /// </summary>
-        private static void Houses(Chunk c)
+        private static void Houses(Chunk c, bool dense = false)
         {
-            foreach (float z in new[] { 4f, 12f, 20f, 28f, 36f })
+            // Dense (breather chunks): a porch every 4 m instead of 8, so drop points come thick and fast.
+            foreach (float z in dense ? new[] { 4f, 8f, 12f, 16f, 20f, 24f, 28f, 32f, 36f } : new[] { 4f, 12f, 20f, 28f, 36f })
             {
                 House(c, -1, z);
                 House(c, 1, z);
@@ -843,6 +853,9 @@ namespace DeliveryDriver.EditorTools
                 "MagnetTip" => new Color(0.85f, 0.86f, 0.9f),
                 "SpeedLine" => new Color(0.96f, 0.96f, 0.96f),  // espresso speed lines
                 "Espresso" => new Color(0.36f, 0.2f, 0.1f),
+                "Oncoming" => new Color(0.95f, 0.1f, 0.45f),    // red-magenta: a hazard that MOVES toward you
+                "Headlight" => new Color(1f, 0.97f, 0.75f),
+                "Wall" => new Color(0.5f, 0.04f, 0.08f),        // darkest red: tall wall, dodge only
                 _ => new Color(0.5f, 0.5f, 0.5f),
             };
             m.SetColor("_BaseColor", c);

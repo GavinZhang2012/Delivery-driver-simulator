@@ -268,7 +268,7 @@ namespace DeliveryDriver.Player
         public void SetRunTime(float seconds)
         {
             RunTime = Mathf.Max(0f, seconds);
-            ForwardSpeed = SpeedAt(RunTime);
+            ForwardSpeed = BaseSpeedOverride > 0f ? BaseSpeedOverride : SpeedAt(RunTime);
         }
 
         private float SpeedAt(float t) =>
@@ -277,11 +277,20 @@ namespace DeliveryDriver.Player
         /// <summary>Dev/testing: hold forward speed at this value (m/s). 0 = follow the speed curve.</summary>
         public float SpeedLock { get; set; }
 
+        /// <summary>
+        /// Base speed from outside (the DifficultyRamp: distance-based). 0 = use the built-in time curve.
+        /// Power-ups still multiply on top (SpeedMultiplier), so they always ease back to this.
+        /// </summary>
+        public float BaseSpeedOverride { get; set; }
+        public float StartSpeed => startSpeed;
+        /// <summary>Base speed before power-ups (what Espresso returns to).</summary>
+        public float BaseSpeed => SpeedLock > 0f ? SpeedLock : BaseSpeedOverride > 0f ? BaseSpeedOverride : SpeedAt(RunTime);
+
         private void TickSpeed(float dt)
         {
             if (!IsRunning) return;
             RunTime += dt;
-            ForwardSpeed = (SpeedLock > 0f ? SpeedLock : SpeedAt(RunTime)) * Mathf.Max(0f, SpeedMultiplier);
+            ForwardSpeed = BaseSpeed * Mathf.Max(0f, SpeedMultiplier);
             Distance += ForwardSpeed * dt;
         }
 

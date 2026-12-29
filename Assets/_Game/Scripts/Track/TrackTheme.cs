@@ -33,6 +33,16 @@ namespace DeliveryDriver.Track
         [Tooltip("Seconds of road after a row with no open lane (forced jump / slide / punch) on this map.")]
         [Min(0f)] public float postActionRecoveryTime = 0f;
 
+        [Header("Difficulty Ramp (0 = use the DifficultyRamp's value)")]
+        [Tooltip("Forward speed added per 100 m travelled (m/s).")]
+        [Min(0f)] public float speedRampRate = 0f;
+        [Tooltip("Hard cap on the ramped forward speed (m/s). Power-ups like Espresso still go above it.")]
+        [Min(0f)] public float maxForwardSpeed = 0f;
+        [Tooltip("Lowest the obstacle-row reaction time may tighten to as the run ramps up (seconds).")]
+        [Min(0f)] public float minReactionTimeFloor = 0f;
+        [Tooltip("Extra chance per 100 m that a breather chunk is swapped for one with obstacles.")]
+        [Min(0f)] public float obstacleDensityRamp = 0f;
+
         [Header("Greybox Look")]
         public Color groundColor = new Color(0.3f, 0.3f, 0.32f);
         public Color laneLineColor = Color.white;

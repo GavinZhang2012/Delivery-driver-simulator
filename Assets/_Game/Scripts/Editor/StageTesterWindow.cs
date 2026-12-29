@@ -199,6 +199,19 @@ namespace DeliveryDriver.EditorTools
                 SaveManager.ResetAll();
                 lastAction = "High scores reset.";
             }
+            EditorGUILayout.LabelField(
+                $"Tip Shop: wallet ${UpgradeManager.Wallet} (spent {UpgradeManager.TipsSpent})   Espresso {UpgradeManager.Level(UpgradeType.EspressoDuration)}  Magnet {UpgradeManager.Level(UpgradeType.MagnetRadius)}  " +
+                $"Shield {UpgradeManager.Level(UpgradeType.StartingShield)}  Charm {UpgradeManager.Level(UpgradeType.BaseTipMultiplier)}",
+                EditorStyles.helpBox);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("+100 Lifetime Tips (test)")) { SaveManager.RecordRun(0f, 100); lastAction = "Added 100 Lifetime Tips to spend in the shop."; }
+                if (GUILayout.Button("Reset Upgrades") && EditorUtility.DisplayDialog("Reset upgrades", "Wipe every Tip Shop level and refund all spent Tips?", "Reset", "Cancel"))
+                {
+                    UpgradeManager.ResetAll();
+                    lastAction = "Upgrades reset (Tips refunded). They apply from the next run.";
+                }
+            }
             if (!playing && flow != null)
                 EditorGUILayout.HelpBox("Play opens on the title overlay; click Start Shift (or press Enter, or the button above). " +
                                         "Untick DevRun > GameFlow > Show Title to skip it while iterating.", MessageType.None);
@@ -283,9 +296,15 @@ namespace DeliveryDriver.EditorTools
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button("Lock speed")) { p.SpeedLock = targetSpeed; lastAction = $"Speed locked at {targetSpeed:0.0} m/s."; }
-                if (GUILayout.Button("Top speed")) { p.SpeedLock = 0f; p.SetRunTime(p.SpeedRampDuration); lastAction = "Jumped to the top of the speed curve."; }
-                if (GUILayout.Button("Follow curve")) { p.SpeedLock = 0f; lastAction = "Speed follows the curve again."; }
+                if (GUILayout.Button("Top speed"))
+                {
+                    p.SpeedLock = 0f; p.SetRunTime(p.SpeedRampDuration);
+                    if (r.Ramp != null) r.Ramp.SkipToMax();
+                    lastAction = "Jumped to the top of the speed ramp.";
+                }
+                if (GUILayout.Button("Follow ramp")) { p.SpeedLock = 0f; lastAction = "Speed follows the difficulty ramp again."; }
             }
+            DrawDifficultyRamp(r);
 
             // Packages.
             var carrier = p.GetComponent<DeliveryCarrier>();
@@ -307,6 +326,35 @@ namespace DeliveryDriver.EditorTools
                         lastAction = "Crashed on purpose.";
                     }
                 if (GUILayout.Button("Restart Run", GUILayout.Height(24f))) { r.Restart(); lastAction = "Restarted."; }
+            }
+        }
+
+        /// <summary>Live readout of the distance-based difficulty ramp, plus jumps along it.</summary>
+        private void DrawDifficultyRamp(DevRunManager r)
+        {
+            var ramp = r.Ramp;
+            if (ramp == null) { EditorGUILayout.HelpBox("No DifficultyRamp on the DevRun object: speed follows the player's time curve.", MessageType.Info); return; }
+            var p = r.Player;
+            EditorGUILayout.LabelField("Difficulty Ramp", EditorStyles.boldLabel);
+            if (Application.isPlaying)
+            {
+                var sp = r.Spawner;
+                EditorGUILayout.LabelField($"Distance (ramp)   {ramp.RampDistance:0} m");
+                EditorGUILayout.LabelField($"Speed             {p.ForwardSpeed:0.0} m/s  (base {ramp.CurrentBaseSpeed:0.0}, cap {ramp.MaxForwardSpeed:0})");
+                EditorGUILayout.LabelField($"Difficulty        x{ramp.SpeedMultiplier:0.00}  ({ramp.Difficulty01 * 100f:0}% of the way to the cap)");
+                if (sp != null)
+                    EditorGUILayout.LabelField($"Reaction time     {sp.MinReactionTime:0.000} s  (base {sp.BaseMinReactionTime:0.00}, floor {ramp.MinReactionTimeFloor:0.00})   recovery {sp.PostActionRecoveryTime:0.00} s");
+                EditorGUILayout.LabelField($"Obstacle density  +{ramp.ObstacleDensityBias * 100f:0}% breather swap chance");
+                Repaint();
+            }
+            bool on = EditorGUILayout.Toggle("Ramp enabled", ramp.RampEnabled);
+            if (on != ramp.RampEnabled) { ramp.RampEnabled = on; lastAction = on ? "Difficulty ramp on." : "Ramp off: the player's old time curve drives speed."; }
+            using (new EditorGUI.DisabledScope(!Application.isPlaying))
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Reset ramp")) { ramp.ResetRamp(); lastAction = "Ramp back to the start speed."; }
+                if (GUILayout.Button("+500 m")) { ramp.SkipTo(ramp.RampDistance + 500f); lastAction = $"Ramp jumped to {ramp.RampDistance:0} m."; }
+                if (GUILayout.Button("Skip to cap")) { ramp.SkipToMax(); lastAction = "Ramp at the speed cap (tightest reaction time)."; }
             }
         }
 

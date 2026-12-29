@@ -26,6 +26,8 @@ namespace DeliveryDriver.Track
         [Header("Segment")]
         [SerializeField, Min(FlatZone * 2f)] private float chunkLength = 40f;
         [SerializeField] private SegmentDifficulty difficulty = SegmentDifficulty.Easy;
+        [Tooltip("Reward chunk: its ? spot always gets a Mystery Parcel (ignores the director's chance and gap).")]
+        [SerializeField] private bool bonusMystery = false;
 
         [Header("Delivery Spots (packages hidden until the DeliveryDirector uses them; houses always shown)")]
         [Tooltip("Possible package positions (each slot holds one PackagePickup).")]
@@ -46,6 +48,7 @@ namespace DeliveryDriver.Track
         /// <summary>Metres the spawner inserted between rows on this placement (0 = authored layout).</summary>
         public float StretchTotal { get; private set; }
         public SegmentDifficulty Difficulty => difficulty;
+        public bool BonusMystery => bonusMystery;
         public IReadOnlyList<Transform> PackageSlots => packageSlots;
         public IReadOnlyList<Transform> HouseSlots => houseSlots;
         public IReadOnlyList<Transform> MysterySlots => mysterySlots;
@@ -84,7 +87,11 @@ namespace DeliveryDriver.Track
             Cache();
             foreach (var b in barriers) b.ResetBarrier();
             // Plain hazards a power-up shattered last time round come back (gated ones: ApplyGating).
-            foreach (var o in obstacles) if (o.RequiredAbility == ThemeAbility.None) o.gameObject.SetActive(true);
+            foreach (var o in obstacles)
+            {
+                if (o.RequiredAbility == ThemeAbility.None) o.gameObject.SetActive(true);
+                if (o is MovingHazard mh) mh.ResetHazard();   // Back to its parked spot (ApplyStretch restores the position).
+            }
             ApplyGating(mods, float.NegativeInfinity, 0f);
             Tint(roadTint);
             foreach (var p in pickups) p.ResetPickup();
@@ -257,6 +264,17 @@ namespace DeliveryDriver.Track
             {
                 var col = o.GetComponent<Collider>();
                 if (col == null || col.isTrigger || !ColliderBounds(col, toLocal, out var b)) continue;
+                if (o is MovingHazard mh)
+                {
+                    // Oncoming: its lane is closed for everything it will sweep, and where it stops is a row.
+                    var sweep = b;
+                    sweep.Encapsulate(new Vector3(b.center.x, b.center.y, b.min.z - mh.Travel));
+                    walls.Add(sweep);
+                    var parked = b;
+                    parked.center -= new Vector3(0f, 0f, mh.Travel);
+                    pieces.Add((parked, LaneClear.Dodge));
+                    continue;
+                }
                 if (b.size.z > LaneWallDepth) { walls.Add(b); continue; }
                 float g = GroundAt(b.center.x, b.center.z);
                 LaneClear kind = o.RequiredAbility != ThemeAbility.None ? LaneClear.Punch

@@ -94,6 +94,24 @@ namespace DeliveryDriver.Player
         private readonly List<Shard> shards = new List<Shard>();
         private Transform shardRoot;
 
+        // Tip Shop upgrades, read once at run start (0 = nothing bought = the original values).
+        private float espressoBonus, magnetBonus;
+        public float EspressoDuration => espressoDuration + espressoBonus;
+        public float MagnetRange => magnetRange + magnetBonus;
+
+        /// <summary>Reads the Tip Shop upgrades. Called at run start; the Stage Tester can call it again.</summary>
+        public void ApplyUpgrades()
+        {
+            espressoBonus = UpgradeManager.EspressoBonusSeconds;
+            magnetBonus = UpgradeManager.MagnetBonusMetres;
+        }
+
+        private void Start()
+        {
+            ApplyUpgrades();
+            if (UpgradeManager.StartWithShield) Activate(PowerUpType.BubbleWrapShield);   // Pre-Wrapped upgrade.
+        }
+
         public int ShieldHitsAbsorbed { get; private set; }
         public int ObstaclesShattered { get; private set; }
         public bool IsInvincible => IsActive(PowerUpType.EspressoOverdrive) || IsActive(PowerUpType.ExpressDroneLift) || Time.time < graceUntil;
@@ -180,7 +198,7 @@ namespace DeliveryDriver.Player
             if (IsActive(PowerUpType.EspressoOverdrive)) ShatterAhead();
             Vector3 p = player.transform.position;
             if (IsActive(PowerUpType.PackageMagnet))
-                PullPackages(dt, 0f, player.LaneWidth * 1.8f, p.y + 1f, magnetRange);                      // All 3 lanes.
+                PullPackages(dt, 0f, player.LaneWidth * 1.8f, p.y + 1f, MagnetRange);                      // All 3 lanes.
             else if (IsActive(PowerUpType.ExpressDroneLift) && droneGrabsPackages)
                 PullPackages(dt, p.x, player.LaneWidth * 0.55f, p.y - droneHeight * 0.5f, droneGrabRange);   // Tether: your lane, below you.
         }
@@ -212,7 +230,7 @@ namespace DeliveryDriver.Player
             switch (type)
             {
                 case PowerUpType.EspressoOverdrive:
-                    remaining[i] = espressoDuration;
+                    remaining[i] = EspressoDuration;
                     speedTarget = espressoSpeedMultiplier;
                     break;
                 case PowerUpType.BubbleWrapShield:

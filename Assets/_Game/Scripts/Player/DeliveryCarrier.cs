@@ -72,6 +72,12 @@ namespace DeliveryDriver.Player
         public int DoubleMultiplier => doubleMultiplier;
         /// <summary>x Tips on every delivery that lands (Double Tip power-up). 1 = normal.</summary>
         public int TipMultiplier { get; set; } = 1;
+        /// <summary>Tip Shop "Customer Charm": x Tips on every delivery (1 = nothing bought). Read at run start.</summary>
+        public float UpgradeTipMultiplier { get; set; } = 1f;
+        /// <summary>Tips the last landed delivery paid (for the +$X popup) and whether Double Tips was on.</summary>
+        public int LastTipsAwarded { get; private set; }
+        public bool LastTipDoubled { get; private set; }
+        private float tipCarry;
         public int PointsPerPackage => pointsPerPackage;
         public int PointsPerDelivery => pointsPerDelivery;
 
@@ -82,6 +88,8 @@ namespace DeliveryDriver.Player
             for (int i = 0; i < poolSize; i++) pool.Push(CreateProjectile());
             RefreshCarriedVisual();
         }
+
+        private void Start() => UpgradeTipMultiplier = DeliveryDriver.Core.UpgradeManager.TipMultiplier;
 
         private Transform CreateProjectile()
         {
@@ -182,7 +190,18 @@ namespace DeliveryDriver.Player
             if (!hit) return;
             f.target.ReceivePackage();
             deliveriesMade++;
-            deliveredTips += tipsPerDelivery * f.multiplier * Mathf.Max(1, TipMultiplier);
+            int tips = tipsPerDelivery * f.multiplier * Mathf.Max(1, TipMultiplier);
+            if (UpgradeTipMultiplier > 1f)
+            {
+                // Customer Charm upgrade: fractional bonus carried over so +0.2x still adds up on 1-Tip deliveries.
+                float total = tips * UpgradeTipMultiplier + tipCarry;
+                int whole = Mathf.FloorToInt(total);
+                tipCarry = total - whole;
+                tips = whole;
+            }
+            deliveredTips += tips;
+            LastTipsAwarded = tips;
+            LastTipDoubled = TipMultiplier > 1;
             score += pointsPerDelivery * f.multiplier;
             PackageDelivered?.Invoke(f.target);
         }

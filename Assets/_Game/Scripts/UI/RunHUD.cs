@@ -31,9 +31,12 @@ namespace DeliveryDriver.UI
 
         [Header("Pause panel")]
         [SerializeField] private GameObject pausePanel;
+        [SerializeField] private GameObject pauseBox;
         [SerializeField] private Button resumeButton;
+        [SerializeField] private Button settingsButton;
         [SerializeField] private Button retryButton;
         [SerializeField] private Button menuButton;
+        [SerializeField] private SettingsPanel settings;
 
         [Header("Banners")]
         [SerializeField] private Color powerUpColor = new Color(1f, 0.85f, 0.2f);
@@ -57,6 +60,7 @@ namespace DeliveryDriver.UI
             }
             Hook(pauseButton, flow.TogglePause);
             Hook(resumeButton, flow.Resume);
+            Hook(settingsButton, () => { if (settings != null) settings.Open(pauseBox); });
             Hook(retryButton, flow.RetryShift);
             Hook(menuButton, flow.QuitToMenu);
         }
@@ -91,6 +95,7 @@ namespace DeliveryDriver.UI
         {
             if (hudRoot != null) hudRoot.SetActive(s == GameFlow.State.Running || s == GameFlow.State.Paused);
             if (pausePanel != null) pausePanel.SetActive(s == GameFlow.State.Paused);
+            if (s != GameFlow.State.Paused && settings != null && settings.IsOpen) settings.Close();
         }
 
         private void OnPowerUp(PowerUpType t) => Banner($"? {PowerUpManager.DisplayName(t).ToUpperInvariant()} !", powerUpColor);

@@ -83,8 +83,27 @@ namespace DeliveryDriver.Track
         private ObstacleRow lastRow;
         private readonly List<Vector2> inserts = new List<Vector2>();
 
-        /// <summary>Reaction time in use (seconds): the theme's override, else the inspector value.</summary>
-        public float MinReactionTime => themeReactionTime > 0f ? themeReactionTime : minReactionTime;
+        private float reactionTightening, reactionFloor;      // DifficultyRamp: 0..1 toward the floor.
+        private readonly HashSet<TrackSegment> breathers = new HashSet<TrackSegment>();   // Prefabs with no obstacle rows.
+
+        /// <summary>Reaction time before difficulty tightening: the theme's override, else the inspector value.</summary>
+        public float BaseMinReactionTime => themeReactionTime > 0f ? themeReactionTime : minReactionTime;
+        /// <summary>
+        /// Reaction time in use (seconds): the base value, tightened toward the DifficultyRamp's floor as the
+        /// run goes on. Never below the floor, and never looser than the base.
+        /// </summary>
+        public float MinReactionTime => reactionFloor > 0f && reactionFloor < BaseMinReactionTime
+            ? Mathf.Lerp(BaseMinReactionTime, reactionFloor, reactionTightening)
+            : BaseMinReactionTime;
+        /// <summary>0..1: chance a breather chunk (no obstacles) is re-rolled into one with obstacles.</summary>
+        public float ObstacleDensityBias { get; set; }
+
+        /// <summary>DifficultyRamp hook: t = 0 (no tightening) .. 1 (reaction time at the floor).</summary>
+        public void SetReactionTightening(float t, float floorSeconds)
+        {
+            reactionTightening = Mathf.Clamp01(t);
+            reactionFloor = Mathf.Max(0f, floorSeconds);
+        }
         /// <summary>Post-action recovery time in use (seconds): the theme's override, else the inspector value.</summary>
         public float PostActionRecoveryTime => themeRecoveryTime > 0f ? themeRecoveryTime : postActionRecoveryTime;
         public bool EnforceRowSpacing { get => enforceRowSpacing; set => enforceRowSpacing = value; }
@@ -143,8 +162,12 @@ namespace DeliveryDriver.Track
                 int count = prefab == startSegment ? Mathf.Max(prewarmPerPrefab, startSegmentCount + 1) : prewarmPerPrefab;
                 for (int i = 0; i < count; i++) q.Enqueue(CreateInstance(prefab));
                 pools[prefab] = q;
+                if (q.Count > 0 && q.Peek().GetRows(player != null ? player.LaneWidth : 3f, rowMergeGap).Count == 0) breathers.Add(prefab);
             }
         }
+
+        /// <summary>True for chunks with no obstacles at all (breathers / delivery stretches).</summary>
+        public bool IsBreather(TrackSegment prefab) => prefab != null && breathers.Contains(prefab);
 
         private void Start() => Rebuild();
 
@@ -253,7 +276,15 @@ namespace DeliveryDriver.Track
                 candidates.Clear();
                 foreach (var p in segmentPrefabs)
                     if (p != null && (int)p.Difficulty == diff && p != lastPrefab) candidates.Add(p);
-                if (candidates.Count > 0) return candidates[Random.Range(0, candidates.Count)];
+                if (candidates.Count == 0) continue;
+                var pick = candidates[Random.Range(0, candidates.Count)];
+                // Obstacle density ramp: sometimes swap a breather for a chunk of the same difficulty with obstacles.
+                if (IsBreather(pick) && ObstacleDensityBias > 0f && Random.value < ObstacleDensityBias)
+                {
+                    candidates.RemoveAll(IsBreather);
+                    if (candidates.Count > 0) pick = candidates[Random.Range(0, candidates.Count)];
+                }
+                return pick;
             }
 
             // Nothing matched: any chunk that isn't a repeat.

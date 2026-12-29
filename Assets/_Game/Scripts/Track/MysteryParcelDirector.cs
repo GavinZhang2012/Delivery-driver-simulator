@@ -52,8 +52,12 @@ namespace DeliveryDriver.Track
             float here = metresLaid;
             metresLaid += seg.Length;
             var slots = seg.MysterySlots;
-            if (slots.Count == 0 || here < firstParcelAfter || here - lastParcelAt < minGap) return;
-            if (Random.value > chancePerChunk) return;
+            if (slots.Count == 0 || here < firstParcelAfter || chancePerChunk <= 0f) return;   // 0 = parcels off entirely (bots).
+            if (!seg.BonusMystery)   // Reward chunks (Double-Lane Squeeze) always pay out.
+            {
+                if (here - lastParcelAt < minGap) return;
+                if (Random.value > chancePerChunk) return;
+            }
             var slot = slots[Random.Range(0, slots.Count)];
             if (slot == null) return;
             slot.gameObject.SetActive(true);

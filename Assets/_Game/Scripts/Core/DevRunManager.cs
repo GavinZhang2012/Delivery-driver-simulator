@@ -28,6 +28,9 @@ namespace DeliveryDriver.Core
 
         public PlayerController Player => player;
         public SegmentSpawner Spawner => spawner;
+        /// <summary>Distance-based difficulty (sits on this GameObject). Null = the player's old time curve.</summary>
+        public DifficultyRamp Ramp => ramp != null ? ramp : ramp = GetComponent<DifficultyRamp>();
+        private DifficultyRamp ramp;
         public TrackTheme[] Themes => themes;
         /// <summary>Index into Themes, or -1 for the plain Dev Map profile.</summary>
         public int ThemeIndex { get; private set; }
@@ -65,6 +68,7 @@ namespace DeliveryDriver.Core
             player.ApplyTheme(null);
             spawner.SetTheme(MovementModifiers.Identity, Grey(0.5f));
             spawner.SetSpacingOverrides(0f, 0f);
+            if (Ramp != null) Ramp.SetTheme(null);
             if (viewCamera != null) viewCamera.backgroundColor = DevSky;
             RenderSettings.fog = false;
         }
@@ -95,6 +99,7 @@ namespace DeliveryDriver.Core
             Color road = neutralRoad ? Grey(Mathf.Lerp(0.42f, 0.62f, t.groundColor.grayscale)) : t.groundColor;
             spawner.SetTheme(t.movement, road);
             spawner.SetSpacingOverrides(t.minReactionTime, t.postActionRecoveryTime);
+            if (Ramp != null) Ramp.SetTheme(t);
             if (viewCamera != null) viewCamera.backgroundColor = t.skyColor;
             RenderSettings.fog = t.fogDensity > 0f;
             RenderSettings.fogMode = FogMode.Exponential;

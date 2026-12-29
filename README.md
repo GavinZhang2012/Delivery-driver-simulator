@@ -14,6 +14,10 @@ A satirical 3-lane endless runner in Unity 6000.7.1f1 with URP. You play a dead-
 | Greybox Choice Tunnel (one gate per map, spawned on demand) + Stage Tester editor window | done |
 | Priority Mystery Parcels + 5 power-ups (`PowerUpManager`) | done, each effect checked by `-ddtest` |
 | Game loop UI (title, run HUD, pause, Shift Terminated) + local high scores (`GameFlow`, `SaveManager`) | done, checked by `-ddtest` |
+| 13 pattern chunks (weave, jump-slide rhythm, double-lane squeeze, oncoming van, delivery stretch): 22 chunks in the pool | done; all passable (`-ddplay`), reaction spacing checked (`-ddtest`) |
+| Distance-based difficulty ramp (`DifficultyRamp`): speed, reaction-time tightening, obstacle density | done, checked by `-ddtest` |
+| Tip Shop upgrades (`UpgradeManager`, `ShopPanel`), Settings panel (`GameSettings`, `SettingsPanel`) | done, checked by `-ddtest` |
+| Camera juice (`CameraJuice`: speed FOV, Espresso punch, shake) + floating +$ tip popups (`TipPopups`) | done, checked by `-ddtest` |
 | Random choice-tunnel placement, Delivery Stars, final art | later |
 
 ## Auto-Delivery
@@ -54,10 +58,48 @@ The HUD lists active power-ups with time left, and shows a yellow banner on pick
 `GameFlow` (on DevRun) runs the shift: **Title -> Running <-> Paused -> Shift Terminated -> Retry / Menu**. It only sets `Time.timeScale` and listens for the crash, so movement, physics, power-ups and delivery maths are untouched.
 
 - **Title overlay:** shown on Play. The road is frozen behind it until you click **Start Shift** (or press Enter). It shows Best Tips, Best Distance and Lifetime Tips. Untick GameFlow > Show Title to skip it while iterating.
-- **Run HUD** (uGUI + TextMeshPro, `RunHUD`): Tips, Distance and Score at the top right, the next order at the top centre, active power-ups with time left, banners for pickups, misses and the shield popping, and a pause button. **Esc / P** pauses ("Unpaid Break": Resume, Retry Shift, Quit to Menu).
+- **Run HUD** (uGUI + TextMeshPro, `RunHUD`): Tips, Distance and Score at the top right, the next order at the top centre, active power-ups with time left, banners for pickups, misses and the shield popping, a floating **+$X** (or **+$X x2!** during Double Tips) over each porch that gets a delivery, and a pause button.
+- **Pause** (**Esc / P** or the HUD button, "Unpaid Break"): time eases to a stop over 0.12 s (GameFlow > Pause Ease Time) and the runner's controls lock at once (`GameInput.GameplayBlocked`), so a key pressed in a menu never jumps or switches lanes. Buttons: Resume, Settings, Retry Shift (sets timeScale back to 1 first), Quit to Menu.
+- **Settings** (from the title or the pause menu, `SettingsPanel`): Master, SFX and Music volume sliders and a Camera Shake toggle, saved in PlayerPrefs (`GameSettings`). Master drives `AudioListener.volume`; if you assign an AudioMixer to the panel, its exposed `MasterVolume` / `SFXVolume` / `MusicVolume` parameters are set too (in dB). There's no audio in the game yet, so SFX and Music are stored for when there is. It also lists the controls. Esc or Back closes it without resuming the run.
+- **Tip Shop** (title > Upgrades / Shop): see below.
 - **Shift Terminated** (`GameOverUI`): appears about 1 s after a crash, once the wipeout has played. It shows Run vs Best Tips and Distance (NEW BEST! when beaten), shift length and lifetime tips. **Retry Shift** (or Enter / R) starts a fresh run with no title; **Quit to Menu** goes back to the title. Both reload the scene, so no state from the old run can leak.
 - **Saving** (`SaveManager`, PlayerPrefs): BestDistance, BestTips and TotalLifetimeTips are recorded at the moment of the crash. Packages still in the air when you crash don't count. The bots save under a separate `ddbot_` prefix, so they never touch your records.
 - The OnGUI debug box (speed, lane, chunk) shows only in the editor and dev builds; **F1** toggles it.
+
+## Tip Shop (upgrades)
+
+`UpgradeManager` stores upgrade levels in PlayerPrefs (bots use the `ddbot_` prefix). Lifetime Tips stays your honest lifetime total; purchases are recorded as Tips Spent, so **spendable Tips = Lifetime Tips − Tips Spent**. The title shows both.
+
+| Upgrade | Levels | Effect per level | Costs |
+|---|---|---|---|
+| Double-Shot Espresso | 0-5 | +1 s Espresso Overdrive | 10, 20, 35, 55, 80 |
+| Stronger Package Magnet | 0-5 | +3 m Magnet pull range | 10, 20, 35, 55, 80 |
+| Pre-Wrapped | 0-1 | every shift starts with a Bubble Wrap Shield | 40 |
+| Customer Charm | 0-5 | +0.2× Tips on every delivery (fractions carry over, so it pays even on 1-Tip deliveries) | 25, 50, 90, 140, 200 |
+
+The shop shows each upgrade's level, what it gives and the next price; Buy is greyed out when you can't afford it or it's maxed. Upgrades are read once at run start (`PowerUpManager` / `DeliveryCarrier` Start), so a purchase applies from the next shift. With nothing bought every bonus is neutral and the maths is exactly as before. Costs live in `UpgradeManager.Costs`.
+
+## Difficulty ramp (distance-based)
+
+`DifficultyRamp` (on DevRun) replaces the old time-based speed curve:
+
+- **Speed:** base speed = start speed (12) + **Speed Ramp Rate** (0.6 m/s per 100 m), capped at **Max Forward Speed** (30). So you hit the cap at about 3 km. Changes are smoothed (Max Speed Change Per Second), so switching maps or skipping in the Stage Tester never jolts.
+- **Reaction time:** the spawner's Min Reaction Time tightens from 0.45 s toward **Min Reaction Time Floor** (0.36 s) as speed approaches the cap, and never goes below the floor. The post-action recovery time (0.6 s) isn't tightened.
+- **Obstacle density:** each 100 m adds **Obstacle Density Ramp** (1.5%) to the chance that a breather chunk (no obstacles) is swapped for a chunk of the same difficulty with obstacles, up to **Obstacle Density Cap** (45%).
+- **Per map:** TrackTheme > Difficulty Ramp overrides the rate, cap, floor and density ramp (0 = use DifficultyRamp's value).
+- **Power-ups:** it only sets `PlayerController.BaseSpeedOverride`. Espresso still multiplies on top (1.4× the *current* ramped speed) and eases back to the current ramped speed, not the start speed.
+- **Reset:** everything comes from run distance, so Retry Shift (which reloads the scene) starts at 12 m/s and 0.45 s again. Untick Ramp Enabled to fall back to the old time curve.
+
+Chunk difficulty tiers still come from the SegmentSpawner (Medium from 400 m, Hard from 1200 m).
+
+## Camera feel
+
+`CameraJuice` (on the Main Camera, after the ChaseCamera) changes only the camera, never physics or hitboxes:
+
+- **FOV:** widens smoothly from Min Fov (70) to Max Fov (80) with the ramped base speed, plus an Espresso Fov Punch (+9) while Espresso is on.
+- **Shake:** a short, decaying shake on obstacle smashes (punch, Espresso), the Bubble Wrap popping, and the Game Over crash. Shake Intensity, Roll, Decay and the amount per event are all in the inspector. The Settings toggle turns it off.
+
+The +$ tip popups (`TipPopups`, under the HUD) are pooled TextMeshPro labels: Popup Duration, Rise Distance, Pop Scale and colours are in the inspector.
 
 ## Stage Tester (Tools > Delivery Runner > Stage Tester)
 
@@ -66,12 +108,13 @@ Also opens from the PlayerController's component menu: right-click > Open Stage 
 - **Play Mode:**
   - Switch stage instantly: Dev Map (base moveset), Main Street, Frostbite or Zero-G.
   - Spawn Choice Tunnel Now: lays one about 1 s ahead. The left gate goes to Main Street, middle to Frostbite, right to Zero-G.
-  - Lock speed, jump to top speed, or follow the curve.
+  - Lock speed, jump to top speed, or follow the ramp.
+  - Difficulty Ramp: live ramp distance, speed (base and cap), difficulty multiplier and %, current reaction time against its floor, and obstacle density. Buttons: Reset ramp, +500 m, Skip to cap, and a Ramp enabled toggle.
   - Add or clear test packages.
   - Test Crash / Wipeout, and Restart.
   - Power-ups: Trigger Random Power-Up, one button per power-up (lit while active), Clear Power-Ups, and a live readout of what's running.
   - Game loop: current state, Start Shift, Pause / Resume, Quit to Menu.
-- **Both modes:** the saved high scores, and Reset High Scores (editor saves are separate from the .exe's).
+- **Both modes:** the saved high scores, and Reset High Scores (editor saves are separate from the .exe's). The Tip Shop wallet and levels, +100 Lifetime Tips (for testing the shop) and Reset Upgrades (refunds everything).
 - **Edit Mode:** the stage buttons pick which stage the next Play starts on (DevRunManager > Start Theme Index; -1 = Dev Map).
 - A checklist reports any missing system (spawner, themes, tunnel prefab) instead of erroring.
 - It's editor-only (Editor folder plus `#if UNITY_EDITOR`), so it never ships in the .exe.
@@ -80,16 +123,17 @@ Also opens from the PlayerController's component menu: right-click > Open Stage 
 
 ```
 Assets/_Game/
-  Scripts/Core     GameInput, ChaseCamera, DevRunManager (maps / restart), GameFlow (title/pause/game over), SaveManager, MovementModifiers, IPunchable
+  Scripts/Core     GameInput, ChaseCamera, CameraJuice, DevRunManager (maps / restart), DifficultyRamp, GameFlow (title/pause/game over),
+                   SaveManager, UpgradeManager, GameSettings, MovementModifiers, IPunchable
   Scripts/Player   PlayerController, DeliveryCarrier, PowerUpManager, PowerUpType
-  Scripts/Track    TrackSegment, SegmentSpawner, TrackTheme (SO), Obstacle, BreakableBarrier,
+  Scripts/Track    TrackSegment, SegmentSpawner, TrackTheme (SO), Obstacle, MovingHazard, BreakableBarrier,
                    PackagePickup, DeliveryTarget, DeliveryDirector, MysteryParcel, MysteryParcelDirector, ChoiceTunnel/Gate,
                    ObstacleRow (row analysis for reaction spacing)
-  Scripts/UI       RunHUD, GameOverUI, TitleOverlay (uGUI + TextMeshPro), GreyboxDebugHud (dev box, F1)
+  Scripts/UI       RunHUD, GameOverUI, TitleOverlay, ShopPanel, SettingsPanel, TipPopups (uGUI + TextMeshPro), GreyboxDebugHud (dev box, F1)
   Scripts/Dev      DevAutotest (-ddtest), DevPlaythrough (-ddplay)
-  Scripts/Editor   DevMapBuilder (+ .UI.cs: generates chunks, scene and the GameUI canvas), DevMapAutoOpen, DevBuild
+  Scripts/Editor   DevMapBuilder (+ .UI.cs: the GameUI canvas, + .Patterns.cs: the pattern chunks), DevMapAutoOpen, DevBuild, StageTesterWindow
 Assets/TextMesh Pro         TMP Essential Resources (font, shaders, settings)
-  Prefabs/DevChunks        9 chunk prefabs (Easy_*, Medium_*, Hard_*)
+  Prefabs/DevChunks        22 chunk prefabs (Easy_*, Medium_*, Hard_*)
   ScriptableObjects/Themes the 3 TrackTheme assets
   Scenes/DevMap.unity
 ```
@@ -123,6 +167,8 @@ Assets/TextMesh Pro         TMP Essential Resources (font, shaders, settings)
 | light red | DUCK sign: slide |
 | dark red | block or truck: dodge |
 | orange-red | punch wall |
+| darkest red | tall wall (weaves, squeezes): dodge only |
+| red-magenta with headlights | oncoming van: drives toward you down its lane |
 | brown box | a package |
 | two stacked brown boxes | double package (each worth 2×) |
 | yellow ? box | Priority Mystery Parcel (random power-up) |
@@ -141,8 +187,8 @@ Delivery spots on `TrackSegment`: Package Slots (one `PackagePickup` each) and H
 | `Player` | CharacterController (h 1.8, r 0.4, step 0.35, slope 50), PlayerController | Visual Root = `VisualRoot`; Starting Theme = MainStreet; Ground Mask = Ground + Obstacle; Punch Mask = Obstacle |
 | `Player/VisualRoot` | Rigidbody (kinematic), BoxCollider (disabled), box meshes | becomes the flung body on a crash |
 | `Main Camera` | Camera (solid colour), ChaseCamera | Player |
-| `Track (SegmentSpawner)` | SegmentSpawner | Player, View Camera = Main Camera, Segment Prefabs = the 9 DevChunks, Start Segment = Easy_OpenRoad |
-| `DevRun` | DevRunManager, GreyboxDebugHud | Player, Spawner, Camera, Themes = the 3 theme assets |
+| `Track (SegmentSpawner)` | SegmentSpawner | Player, View Camera = Main Camera, Segment Prefabs = the 22 DevChunks, Start Segment = Easy_OpenRoad |
+| `DevRun` | DevRunManager, DifficultyRamp, GreyboxDebugHud, GameFlow | Player, Spawner, Camera, Themes = the 3 theme assets |
 
 Layers: 8 Ground, 9 Obstacle, 10 Player, 11 Pickup.
 
@@ -155,6 +201,20 @@ The `SegmentSpawner` makes sure consecutive obstacle rows are never closer than 
 - **Clamp:** when a chunk is laid (at the current speed), any row that's too close, including the first row against the previous chunk's last row, is pushed to `lastRowZ + required spacing`. The extra road goes in the gap before it, or in the chunk's flat entrance for its first row. Obstacles, houses, packages and ? boxes move with it; road, curbs, ramps, platforms and the truck stretch so everything stays connected. Which lanes are blocked, and how, never changes.
 - **Per map:** TrackTheme > Obstacle Row Spacing overrides both times (0 = use the spawner's).
 - **Effect on the current chunks:** at 18 m/s about 1 row pair in 4 needed pushing; at 30 m/s, the Gauntlet grows from 40 to about 53 m and the Truck to about 51 m. The `-ddtest` bot measures every row pair at both speeds.
+
+## Pattern chunks
+
+Thirteen more chunks join the random pool (`DevMapBuilder.Patterns.cs`). Like the first nine, they rotate on all 3 maps, are tagged Easy / Medium / Hard for the distance tiers, and get reaction spacing applied, so they're authored tight and stretch at speed.
+
+| Pattern | Chunks | What it asks |
+|---|---|---|
+| Slalom Weave | Easy_Weave, Medium_SlalomWeave, Hard_SlalomZigzag | 2 / 3 / 4 rows of staggered tall walls; the open lane steps right → middle → left (→ middle), one lane per row. Two-lane hops between rows failed the 30 m/s bot on Frostbite: reaction spacing gives time to react, not to cross two lanes |
+| Jump-Slide Rhythm | Easy_JumpSlide, Medium_JumpSlideRhythm, Hard_RhythmMix | full-width low barrier, then full-width DUCK signs (the Hard one mixes jump and slide per lane). These rows have no open lane, so the 0.6 s recovery gap applies |
+| Double-Lane Squeeze | Easy_Squeeze, Medium_Squeeze, Hard_SqueezeGauntlet | two lanes walled off for 9-15 m, one clear lane carrying the packages (it moves at most one lane between squeezes). Their ? spot **always** gets a Mystery Parcel (TrackSegment > Bonus Mystery) |
+| Oncoming Alley | Medium_OncomingAlley, Hard_OncomingDouble | a wrong-way van (`MovingHazard`) waits in its lane, starts driving at you (7 m/s) when you're 45 m away and stops after its travel distance. Another lane is always clear |
+| Delivery Stretch | Easy_DeliveryStretch, Easy_PorchParade | no hazards: packages in every lane and a porch every 4 m instead of 8 |
+
+For reaction spacing, a van's whole path counts as a wall in its lane, and where it stops counts as a row. The passability bot also avoids the whole path.
 
 ## Making your own chunk
 

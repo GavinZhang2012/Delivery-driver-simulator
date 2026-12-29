@@ -6,7 +6,7 @@ using UnityEngine;
 namespace DeliveryDriver.Track
 {
     /// <summary>
-    /// Hands out deliveries. Every chunk laid on the track gets 2-3 packages, and every package is
+    /// Hands out deliveries. Every chunk laid on the track gets 7-10 packages, and every package is
     /// matched to its own house a few chunks further on, so several orders are open at once.
     ///   - Run through a package to pick it up.
     ///   - Pass its house in ANY lane and the carrier throws it to the porch automatically.
@@ -24,7 +24,7 @@ namespace DeliveryDriver.Track
 
         [Header("Density")]
         [Tooltip("Packages switched on in each chunk (min, max). Limited by the chunk's package spots.")]
-        [SerializeField] private Vector2Int packagesPerChunk = new Vector2Int(2, 3);
+        [SerializeField] private Vector2Int packagesPerChunk = new Vector2Int(7, 10);
         [Tooltip("Track length at the start of a run with no packages.")]
         [SerializeField, Min(0f)] private float firstDeliveryAfter = 40f;
         [Tooltip("A package's house appears this many chunks (min, max) after the package's chunk.")]
@@ -32,7 +32,7 @@ namespace DeliveryDriver.Track
         [Tooltip("Never switch a package on closer than this ahead of the player.")]
         [SerializeField, Min(10f)] private float minLeadDistance = 30f;
         [Tooltip("Safety cap on orders open at the same time.")]
-        [SerializeField, Min(1)] private int maxOpenOrders = 40;
+        [SerializeField, Min(1)] private int maxOpenOrders = 120;
         [Tooltip("Chance that a package spot holds a DOUBLE: two packages in one spot for one house, each worth more (DeliveryCarrier > Double Multiplier).")]
         [SerializeField, Range(0f, 1f)] private float doubleChance = 0.25f;
 

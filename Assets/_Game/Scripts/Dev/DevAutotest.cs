@@ -30,6 +30,7 @@ namespace DeliveryDriver.Dev
             for (int i = 0; i < args.Length - 1; i++)
                 if (args[i] == "-ddtest")
                 {
+                    UpgradeManager.ResetAll();   // Bot prefix: leftovers from an aborted run must not skew the tests.
                     var go = new GameObject("DevAutotest");
                     go.AddComponent<DevAutotest>().folder = args[i + 1];
                     DontDestroyOnLoad(go);
@@ -80,8 +81,13 @@ namespace DeliveryDriver.Dev
 
             run.ApplyTheme(0);
             yield return DeliveryTest();
+            var popups = FindAnyObjectByType<DeliveryDriver.UI.TipPopups>();
+            Log($"tip popups: {(popups != null ? $"last '{popups.LastText}', live now {popups.LiveCount}" : "MISSING")}");
             yield return ChoiceTunnelTest();
             yield return SpeedLockTest();
+            run.ApplyTheme(0);
+            yield return DifficultyTest();
+            yield return JuiceTest();
             run.ApplyTheme(0);
             yield return PowerUpTest();
             yield return RowSpacingTest();
@@ -153,6 +159,71 @@ namespace DeliveryDriver.Dev
             yield return new WaitForSeconds(0.5f);
         }
 
+        /// <summary>Distance ramp: speed, reaction tightening, density, and Espresso on top of the ramped speed.</summary>
+        private IEnumerator DifficultyTest()
+        {
+            var ramp = run.Ramp;
+            if (ramp == null) { Log("FAIL difficulty: no DifficultyRamp"); yield break; }
+            var pu = player.GetComponent<PowerUpManager>();
+            player.SpeedLock = 0f;
+            spawner.DebugForce(Chunk("Easy_OpenRoad"));   // Nothing to hit while speeds jump around.
+            spawner.Rebuild();
+            ramp.SkipTo(0f);
+            yield return new WaitForSeconds(0.2f);
+            Log($"difficulty @0 m: base {ramp.CurrentBaseSpeed:0.0} m/s (x{ramp.SpeedMultiplier:0.00}), reaction {spawner.MinReactionTime:0.000} s, density +{ramp.ObstacleDensityBias * 100f:0}%");
+            ramp.SkipTo(1500f);
+            yield return new WaitForSeconds(0.2f);
+            float base1500 = ramp.CurrentBaseSpeed;
+            Log($"difficulty @1500 m: base {base1500:0.0} m/s (x{ramp.SpeedMultiplier:0.00}, {ramp.Difficulty01 * 100f:0}%), forward {player.ForwardSpeed:0.0}, reaction {spawner.MinReactionTime:0.000} s, density +{ramp.ObstacleDensityBias * 100f:0}%");
+
+            // Espresso: boost on top of the ramped speed, then back to the CURRENT ramped speed (not the start speed).
+            pu.Activate(PowerUpType.EspressoOverdrive);
+            yield return new WaitForSeconds(1f);
+            float boosted = player.ForwardSpeed, baseDuring = ramp.CurrentBaseSpeed;
+            while (pu.IsActive(PowerUpType.EspressoOverdrive)) yield return null;
+            yield return new WaitForSeconds(0.8f);
+            Log($"espresso on ramp: {boosted:0.0} m/s boosted (base {baseDuring:0.0}, x{boosted / Mathf.Max(0.01f, baseDuring):0.00}); after it ends {player.ForwardSpeed:0.0} m/s vs ramped base {ramp.CurrentBaseSpeed:0.0} (start speed {player.StartSpeed:0.0})");
+            pu.ClearAll();
+
+            ramp.SkipToMax();
+            yield return new WaitForSeconds(0.2f);
+            Log($"difficulty @cap ({ramp.RampDistance:0} m): base {ramp.CurrentBaseSpeed:0.0} / cap {ramp.MaxForwardSpeed:0}, reaction {spawner.MinReactionTime:0.000} s (floor {ramp.MinReactionTimeFloor:0.00}), density +{ramp.ObstacleDensityBias * 100f:0}%");
+            ramp.SkipTo(5000f);
+            yield return new WaitForSeconds(0.2f);
+            Log($"difficulty @5000 m: base {ramp.CurrentBaseSpeed:0.0} (capped), reaction {spawner.MinReactionTime:0.000} s");
+            ramp.ResetRamp();
+            ramp.SkipTo(0f);
+            yield return new WaitForSeconds(0.3f);
+        }
+
+        /// <summary>Camera FOV with speed / Espresso, and shake trauma decay.</summary>
+        private IEnumerator JuiceTest()
+        {
+            var juice = FindAnyObjectByType<CameraJuice>();
+            if (juice == null) { Log("FAIL juice: no CameraJuice"); yield break; }
+            var pu = player.GetComponent<PowerUpManager>();
+            yield return new WaitForSeconds(1f);
+            float slow = juice.CurrentFov;
+            run.Ramp.SkipToMax();
+            yield return new WaitForSeconds(1.5f);
+            float fast = juice.CurrentFov;
+            pu.Activate(PowerUpType.EspressoOverdrive);
+            yield return new WaitForSeconds(1.2f);
+            float espresso = juice.CurrentFov;
+            Shot("juice_espresso");
+            yield return null;
+            pu.ClearAll();
+            run.Ramp.SkipTo(0f);
+            juice.AddTrauma(0.8f);
+            yield return null;
+            float t0 = juice.Trauma;
+            yield return new WaitForSeconds(0.25f);
+            float t1 = juice.Trauma;
+            yield return new WaitForSeconds(0.6f);
+            Log($"juice: FOV {slow:0.0} at start speed, {fast:0.0} at the cap, {espresso:0.0} with Espresso; shake trauma {t0:0.00} -> {t1:0.00} -> {juice.Trauma:0.00} (decays), shake setting {(GameSettings.CameraShake ? "on" : "off")}");
+            yield return new WaitForSeconds(1.2f);
+        }
+
         private void SaveTest()
         {
             SaveManager.ResetAll();
@@ -193,12 +264,37 @@ namespace DeliveryDriver.Dev
             Refind();
             flow = run.GetComponent<GameFlow>();
             var carrier = player.GetComponent<DeliveryCarrier>();
-            Log($"retry: state {flow.Current}, timeScale {Time.timeScale:0}, crashed {player.IsCrashed}, distance {player.Distance:0} m, tips {(carrier != null ? carrier.deliveredTips : -1)}");
+            Log($"retry: state {flow.Current}, timeScale {Time.timeScale:0}, crashed {player.IsCrashed}, distance {player.Distance:0} m, tips {(carrier != null ? carrier.deliveredTips : -1)}, " +
+                $"ramp reset: base {(run.Ramp != null ? run.Ramp.CurrentBaseSpeed : -1f):0.0} m/s at ramp distance {(run.Ramp != null ? run.Ramp.RampDistance : -1f):0} m, reaction {spawner.MinReactionTime:0.000} s");
 
-            // 3. Pause freezes the run; resume continues it.
+            // 3. Pause eases time to a stop and locks the controls; resume continues it.
             flow.Pause();
             yield return null;
+            bool blockedAtOnce = GameInput.GameplayBlocked;
+            float scaleAfterOneFrame = Time.timeScale;
+            yield return new WaitForSecondsRealtime(0.25f);   // Past the ease.
             float d0 = player.Distance;
+            Log($"pause ease: controls blocked at once {blockedAtOnce}, timeScale {scaleAfterOneFrame:0.00} after one frame, {Time.timeScale:0.00} after 0.25 s");
+
+            // Settings from the pause menu: Esc closes it without resuming.
+            var settings = FindAnyObjectByType<DeliveryDriver.UI.SettingsPanel>();
+            if (settings != null)
+            {
+                float oldMaster = GameSettings.MasterVolume;
+                bool oldShake = GameSettings.CameraShake;
+                settings.Open(null);
+                GameSettings.MasterVolume = 0.5f;
+                yield return null;
+                Shot("settings");
+                yield return null;
+                Log($"settings: open {settings.IsOpen}, overlay blocks Esc {GameFlow.OverlayOpen}, master 0.5 -> AudioListener.volume {AudioListener.volume:0.00}, state {flow.Current}");
+                GameSettings.MasterVolume = oldMaster;
+                GameSettings.CameraShake = oldShake;
+                settings.Close();
+                yield return null;
+                Log($"settings closed: state still {flow.Current}, timeScale {Time.timeScale:0.00}");
+            }
+            else Log("FAIL settings panel missing");
             yield return new WaitForSecondsRealtime(0.6f);
             Shot("pause");
             yield return null;   // The capture happens at the end of the frame: keep the pause until then.
@@ -207,6 +303,18 @@ namespace DeliveryDriver.Dev
             yield return new WaitForSecondsRealtime(0.6f);
             Log($"pause: moved {d1 - d0:0.00} m while paused (timeScale was 0), {player.Distance - d1:0.0} m in 0.6 s after resume, state {flow.Current}");
 
+            // Tip Shop maths (bot prefix: the player's real wallet is never touched).
+            UpgradeManager.ResetAll();
+            SaveManager.RecordRun(0f, 100);   // 100 lifetime Tips to spend.
+            bool e1 = UpgradeManager.TryBuy(UpgradeType.EspressoDuration);
+            bool m1 = UpgradeManager.TryBuy(UpgradeType.MagnetRadius);
+            bool s1 = UpgradeManager.TryBuy(UpgradeType.StartingShield);
+            bool s2 = UpgradeManager.TryBuy(UpgradeType.StartingShield);
+            bool t1 = UpgradeManager.TryBuy(UpgradeType.BaseTipMultiplier);
+            bool t2 = UpgradeManager.TryBuy(UpgradeType.BaseTipMultiplier);
+            Log($"shop: bought espresso {e1}, magnet {m1}, shield {s1}, shield again {s2} (maxed), tips {t1}, tips again {t2} (too poor); " +
+                $"wallet {UpgradeManager.Wallet} (expect 100-10-10-40-25 = 15), lifetime still {SaveManager.TotalLifetimeTips}, spent {UpgradeManager.TipsSpent}");
+
             // 4. Quit to Menu -> title overlay holds the run until Start Shift.
             GameFlow.ForceTitleOnNextLoad = true;   // Bots normally skip the title.
             flow.QuitToMenu();
@@ -214,6 +322,22 @@ namespace DeliveryDriver.Dev
             Refind();
             flow = run.GetComponent<GameFlow>();
             var title = FindAnyObjectByType<DeliveryDriver.UI.TitleOverlay>();
+
+            // Upgrades are read at run start (this fresh scene).
+            var pu = player.GetComponent<PowerUpManager>();
+            var carrier2 = player.GetComponent<DeliveryCarrier>();
+            Log($"upgrades in run: espresso {pu.EspressoDuration:0.0} s (base 7 + 1), magnet {pu.MagnetRange:0.0} m (base 16 + 3), starting shield {pu.IsActive(PowerUpType.BubbleWrapShield)}, tip x{carrier2.UpgradeTipMultiplier:0.0}");
+            var shop = FindAnyObjectByType<DeliveryDriver.UI.ShopPanel>();
+            if (shop != null)
+            {
+                shop.Open(null);
+                yield return null;
+                Shot("shop");
+                yield return null;
+                shop.Close();
+            }
+            else Log("FAIL shop panel missing");
+            UpgradeManager.ResetAll();
             d0 = player.Distance;
             yield return new WaitForSecondsRealtime(0.6f);
             Shot("title");
