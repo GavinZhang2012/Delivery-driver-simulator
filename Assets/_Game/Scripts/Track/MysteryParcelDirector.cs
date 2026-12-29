@@ -50,7 +50,7 @@ namespace DeliveryDriver.Track
         private void OnPlaced(TrackSegment seg)
         {
             float here = metresLaid;
-            metresLaid += seg.ChunkLength;
+            metresLaid += seg.Length;
             var slots = seg.MysterySlots;
             if (slots.Count == 0 || here < firstParcelAfter || here - lastParcelAt < minGap) return;
             if (Random.value > chancePerChunk) return;

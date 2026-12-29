@@ -31,9 +31,64 @@ namespace DeliveryDriver.UI
         private void OnPowerUp(DeliveryDriver.Player.PowerUpType t) { bannerText = $"? {DeliveryDriver.Player.PowerUpManager.DisplayName(t).ToUpperInvariant()} !"; bannerTime = Time.time; }
         private void OnShieldPopped() { bannerText = "POP!  Bubble Wrap saved you"; bannerTime = Time.time; }
 
+        [Header("Visibility")]
+        [Tooltip("Show the stats box. F1 toggles it at runtime. Release builds start with it hidden.")]
+        [SerializeField] private bool showStats = true;
+
+        private GameFlow flow;
+        private bool flowChecked;
+
+        private void Start()
+        {
+            if (!Debug.isDebugBuild) showStats = false;
+        }
+
+        private void Update()
+        {
+            if (Input.GetKeyDown(KeyCode.F1)) showStats = !showStats;
+        }
+
         private void OnGUI()
         {
             if (run == null) return;
+            if (!flowChecked) { flow = GetComponent<GameFlow>(); flowChecked = true; }
+            if (flow != null)
+            {
+                // The uGUI RunHUD / GameOverUI / TitleOverlay own the player-facing UI; this is
+                // only the dev stats box, shown during a run.
+                if (!showStats || flow.Current == GameFlow.State.Title || flow.Current == GameFlow.State.GameOver) return;
+                DrawStats();
+                return;
+            }
+            DrawLegacy();
+        }
+
+        private void DrawStats()
+        {
+            if (style == null)
+            {
+                style = new GUIStyle(GUI.skin.label) { fontSize = 16 };
+                style.normal.textColor = Color.white;
+            }
+            var p = run.Player;
+            if (carrier == null) carrier = p.GetComponent<DeliveryDriver.Player.DeliveryCarrier>();
+            var theme = p.CurrentTheme;
+            var seg = run.Spawner.CurrentSegment;
+            string lane = p.CurrentLane < 0 ? "Left (-1)" : p.CurrentLane > 0 ? "Right (1)" : "Middle (0)";
+            string text =
+                $"Speed     {p.ForwardSpeed:0.0} / {p.MaxSpeed:0} m/s\n" +
+                $"Lane      {lane}    State  {p.State}\n" +
+                $"Map       {(theme != null ? $"{theme.displayName}  ({theme.mechanicName})" : "Dev Map  (base moveset)")}\n" +
+                $"Chunk     {(seg != null ? $"{seg.name} [{seg.Difficulty}]" : "-")}\n" +
+                (carrier != null ? $"Carrying  {carrier.carriedPackages}   delivered {carrier.deliveriesMade}, missed {carrier.missedDeliveries}\n" : "") +
+                "A/D lanes  Space jump  S slide  E punch\n1/2/3 map   R restart   Esc/P pause   F1 hide";
+            GUI.Box(new Rect(10, 10, 430, 172), GUIContent.none);
+            GUI.Label(new Rect(18, 14, 416, 166), text, style);
+        }
+
+        /// <summary>The original all-in-one OnGUI HUD, used when the scene has no GameFlow.</summary>
+        private void DrawLegacy()
+        {
             if (style == null)
             {
                 style = new GUIStyle(GUI.skin.label) { fontSize = 18 };
@@ -60,7 +115,7 @@ namespace DeliveryDriver.UI
             {
                 GUI.Label(new Rect(0, 12, Screen.width, 34), director.Status, order);
                 if (Time.time - director.LastMissTime < 1.8f)
-                    GUI.Label(new Rect(0, 50, Screen.width, 80), $"MISSED DELIVERY  -{director.LastMissPenalty}\n<size=20>{director.LastMissReason}</size>", missed);
+                    GUI.Label(new Rect(0, 50, Screen.width, 80), $"MISSED DELIVERY\n<size=20>{director.LastMissReason}</size>", missed);
             }
             // Power-ups: names + time left under the stats box, and a yellow banner on pickup.
             if (powerUps == null && (powerUps = p.GetComponent<DeliveryDriver.Player.PowerUpManager>()) != null)

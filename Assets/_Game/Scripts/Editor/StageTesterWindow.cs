@@ -91,6 +91,9 @@ namespace DeliveryDriver.EditorTools
             DrawStageButtons(playing, r);
 
             EditorGUILayout.Space(6f);
+            DrawGameLoopControls(playing, r);
+
+            EditorGUILayout.Space(6f);
             using (new EditorGUI.DisabledScope(!playing))
             {
                 DrawTrackControls(r);
@@ -150,6 +153,7 @@ namespace DeliveryDriver.EditorTools
             Check($"Map themes (TrackTheme): {themesSet}/{themeSlots} assigned", themeSlots > 0 && themesSet == themeSlots);
             Check("Power-ups (PowerUpManager)", p != null && p.GetComponent<PowerUpManager>() != null);
             Check("Mystery Parcels (MysteryParcelDirector)", s != null && s.GetComponent<MysteryParcelDirector>() != null);
+            Check("Game loop (GameFlow + title / HUD / Shift Terminated UI)", r.GetComponent<GameFlow>() != null);
 
             if (playing && p != null)
             {
@@ -167,6 +171,37 @@ namespace DeliveryDriver.EditorTools
                 int start = r.StartThemeIndex;
                 EditorGUILayout.LabelField($"Next Play starts on: {StageName(r, start)}", EditorStyles.helpBox);
             }
+        }
+
+        /// <summary>Title / pause / game over state, plus the saved high scores.</summary>
+        private void DrawGameLoopControls(bool playing, DevRunManager r)
+        {
+            EditorGUILayout.LabelField("Game loop + high scores", EditorStyles.boldLabel);
+            var flow = r.GetComponent<GameFlow>();
+            if (playing && flow != null)
+            {
+                EditorGUILayout.LabelField($"State: {flow.Current}{(flow.GameOverPending ? " (crash, panel coming)" : "")}", EditorStyles.helpBox);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    using (new EditorGUI.DisabledScope(flow.Current != GameFlow.State.Title))
+                        if (GUILayout.Button("Start Shift", GUILayout.Height(24f))) { flow.StartShift(); lastAction = "Shift started."; }
+                    using (new EditorGUI.DisabledScope(flow.Current != GameFlow.State.Running && flow.Current != GameFlow.State.Paused))
+                        if (GUILayout.Button(flow.Current == GameFlow.State.Paused ? "Resume" : "Pause", GUILayout.Height(24f))) flow.TogglePause();
+                    if (GUILayout.Button("Quit to Menu", GUILayout.Height(24f))) { flow.QuitToMenu(); lastAction = "Back to the title."; }
+                }
+            }
+            EditorGUILayout.LabelField(
+                $"Best Tips: {SaveManager.BestTips}   Best Distance: {SaveManager.BestDistance:0} m   Lifetime Tips: {SaveManager.TotalLifetimeTips}",
+                EditorStyles.helpBox);
+            if (GUILayout.Button("Reset High Scores (editor saves)", GUILayout.Height(22f))
+                && EditorUtility.DisplayDialog("Reset high scores", "Wipe Best Tips, Best Distance and Lifetime Tips saved by Play Mode?", "Reset", "Cancel"))
+            {
+                SaveManager.ResetAll();
+                lastAction = "High scores reset.";
+            }
+            if (!playing && flow != null)
+                EditorGUILayout.HelpBox("Play opens on the title overlay; click Start Shift (or press Enter, or the button above). " +
+                                        "Untick DevRun > GameFlow > Show Title to skip it while iterating.", MessageType.None);
         }
 
         private static void Check(string label, bool ok)

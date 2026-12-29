@@ -64,6 +64,7 @@ namespace DeliveryDriver.Core
             ThemeIndex = -1;
             player.ApplyTheme(null);
             spawner.SetTheme(MovementModifiers.Identity, Grey(0.5f));
+            spawner.SetSpacingOverrides(0f, 0f);
             if (viewCamera != null) viewCamera.backgroundColor = DevSky;
             RenderSettings.fog = false;
         }
@@ -75,7 +76,13 @@ namespace DeliveryDriver.Core
             if (n >= 0 && n < themes.Length && !player.IsCrashed) ApplyTheme(n);
         }
 
-        public void Restart() => SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        /// <summary>Fresh run: reloads the scene and skips the title overlay.</summary>
+        public void Restart()
+        {
+            GameFlow.SkipTitleOnNextLoad = true;
+            Time.timeScale = 1f;
+            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        }
 
         public void ApplyTheme(int index)
         {
@@ -87,6 +94,7 @@ namespace DeliveryDriver.Core
 
             Color road = neutralRoad ? Grey(Mathf.Lerp(0.42f, 0.62f, t.groundColor.grayscale)) : t.groundColor;
             spawner.SetTheme(t.movement, road);
+            spawner.SetSpacingOverrides(t.minReactionTime, t.postActionRecoveryTime);
             if (viewCamera != null) viewCamera.backgroundColor = t.skyColor;
             RenderSettings.fog = t.fogDensity > 0f;
             RenderSettings.fogMode = FogMode.Exponential;

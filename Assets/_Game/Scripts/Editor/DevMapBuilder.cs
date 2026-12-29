@@ -27,13 +27,13 @@ namespace DeliveryDriver.EditorTools
     /// orange-red = punch walls, brown = packages, red = houses that need nothing, purple = houses waiting for a package. No gold/coin pickups:
     /// the only collectibles are deliveries, handed out one at a time by the DeliveryDirector.
     /// </summary>
-    public static class DevMapBuilder
+    public static partial class DevMapBuilder
     {
         public const string Root = "Assets/_Game";
         public const string ScenePath = Root + "/Scenes/DevMap.unity";
 
         /// <summary>Bump when the generated content changes; the editor then regenerates it once (DevMapAutoOpen).</summary>
-        public const int Version = 9;   // 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
+        public const int Version = 10;   // 10 = game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
         public const string VersionFile = "ProjectSettings/DeliveryDriver_DevMapVersion.txt";
 
         public static bool IsUpToDate =>
@@ -137,6 +137,9 @@ namespace DeliveryDriver.EditorTools
             Set(manager, "viewCamera", cam);
             SetArray(manager, "themes", themes);
             Set(run.AddComponent<GreyboxDebugHud>(), "run", manager);
+            var flow = run.AddComponent<GameFlow>();
+            Set(flow, "run", manager);
+            BuildGameUI(flow, director);   // DevMapBuilder.UI.cs: title, run HUD, pause, Shift Terminated.
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };

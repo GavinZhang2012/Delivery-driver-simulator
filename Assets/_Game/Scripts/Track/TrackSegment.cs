@@ -39,7 +39,12 @@ namespace DeliveryDriver.Track
         [Tooltip("Road surfaces recoloured per map.")]
         [SerializeField] private Renderer[] roadRenderers = new Renderer[0];
 
+        /// <summary>Authored length (the prefab's).</summary>
         public float ChunkLength => chunkLength;
+        /// <summary>Length on the track right now: authored length + any reaction-spacing stretch.</summary>
+        public float Length => chunkLength + StretchTotal;
+        /// <summary>Metres the spawner inserted between rows on this placement (0 = authored layout).</summary>
+        public float StretchTotal { get; private set; }
         public SegmentDifficulty Difficulty => difficulty;
         public IReadOnlyList<Transform> PackageSlots => packageSlots;
         public IReadOnlyList<Transform> HouseSlots => houseSlots;
@@ -47,7 +52,7 @@ namespace DeliveryDriver.Track
         /// <summary>The prefab this instance came from (the pool key). Set by the spawner.</summary>
         public TrackSegment SourcePrefab { get; set; }
         public float StartZ => transform.position.z;
-        public float EndZ => transform.position.z + chunkLength;
+        public float EndZ => transform.position.z + Length;
 
         private Obstacle[] obstacles;
         private BreakableBarrier[] barriers;
@@ -88,6 +93,205 @@ namespace DeliveryDriver.Track
             HideAll(packageSlots);
             HideAll(mysterySlots);
             foreach (var s in houseSlots) if (s != null) s.gameObject.SetActive(true);   // Houses line the whole road (red until addressed).
+        }
+
+        // =====================================================================
+        // Obstacle rows + reaction-spacing stretch (driven by the SegmentSpawner)
+        // =====================================================================
+
+        /// <summary>Anything with a mesh, collider or gameplay script, recorded in its authored pose.</summary>
+        private struct StretchItem
+        {
+            public Transform t;
+            public Vector3 pos, scale;
+            public float a, b;        // Chunk-local Z extent (authored).
+            public bool extended;     // Road, curbs, ramps, platforms, long trucks: stretch. Everything else: move.
+        }
+
+        private List<StretchItem> items;
+        private List<ObstacleRow> rows;
+        private readonly List<Vector2> splits = new List<Vector2>();   // x = split Z (authored), y = metres inserted there.
+
+        /// <summary>Obstacles deeper than this are lane walls (the truck), not rows.</summary>
+        public const float LaneWallDepth = 6f;
+
+        /// <summary>
+        /// The chunk's obstacle rows (authored chunk-local Z, nearest first). Computed once per instance.
+        /// Includes gated obstacles (punch walls) even when hidden, so spacing never depends on the map.
+        /// </summary>
+        public IReadOnlyList<ObstacleRow> GetRows(float laneWidth, float mergeGap)
+        {
+            if (rows == null) AnalyzeRows(laneWidth, mergeGap);
+            return rows;
+        }
+
+        /// <summary>Where authored chunk-local Z <paramref name="z"/> sits after the current stretch (still chunk-local).</summary>
+        public float Stretched(float z)
+        {
+            float shift = 0f;
+            foreach (var s in splits) if (s.x < z) shift += s.y;
+            return z + shift;
+        }
+
+        /// <summary>World Z of a row's near / far edge as currently placed.</summary>
+        public float RowFrontZ(ObstacleRow r) => StartZ + Stretched(r.front);
+        public float RowBackZ(ObstacleRow r) => StartZ + Stretched(r.front) + (r.back - r.front);
+
+        /// <summary>
+        /// Lays the chunk out with extra road inserted at the given authored Z positions (x = Z, y = metres).
+        /// Points (obstacles, houses, packages, ? boxes) move; road, curbs, ramps and platforms stretch
+        /// so everything stays connected. An empty list restores the authored layout.
+        /// </summary>
+        public void ApplyStretch(List<Vector2> inserts)
+        {
+            CacheItems();
+            splits.Clear();
+            StretchTotal = 0f;
+            if (inserts != null)
+                foreach (var s in inserts) if (s.y > 0.001f) { splits.Add(s); StretchTotal += s.y; }
+
+            foreach (var it in items)
+            {
+                if (it.t == null) continue;
+                if (!it.extended || StretchTotal <= 0f)
+                {
+                    it.t.localPosition = new Vector3(it.pos.x, it.pos.y, it.pos.z + (StretchTotal > 0f ? Stretched(it.pos.z) - it.pos.z : 0f));
+                    it.t.localScale = it.scale;
+                    continue;
+                }
+                float a2 = Stretched(it.a), b2 = it.b <= chunkLength - 0.001f ? Stretched(it.b) : it.b + StretchTotal;
+                float k = it.b - it.a > 0.001f ? (b2 - a2) / (it.b - it.a) : 1f;
+                it.t.localScale = new Vector3(it.scale.x, it.scale.y, it.scale.z * k);
+                it.t.localPosition = new Vector3(it.pos.x, it.pos.y, a2 + (it.pos.z - it.a) * k);
+            }
+        }
+
+        private void CacheItems()
+        {
+            if (items != null) return;
+            items = new List<StretchItem>();
+            Matrix4x4 toLocal = transform.worldToLocalMatrix;
+            for (int i = 0; i < transform.childCount; i++) CollectItems(transform.GetChild(i), toLocal);
+        }
+
+        private void CollectItems(Transform t, Matrix4x4 toLocal)
+        {
+            bool qualifies = t.GetComponent<Renderer>() != null || t.GetComponent<Collider>() != null || t.GetComponent<MonoBehaviour>() != null;
+            if (!qualifies)
+            {
+                for (int i = 0; i < t.childCount; i++) CollectItems(t.GetChild(i), toLocal);
+                return;
+            }
+            Bounds b = LocalBounds(t, toLocal, includeTriggers: false);
+            bool pointLike = t.GetComponent<PackagePickup>() != null || t.GetComponent<DeliveryTarget>() != null ||
+                             t.GetComponent<MysteryParcel>() != null || t.GetComponent<ChoiceGate>() != null;
+            var obstacle = t.GetComponent<Obstacle>();
+            bool extended = !pointLike && b.size.z > (obstacle != null ? LaneWallDepth : 1f);
+            items.Add(new StretchItem { t = t, pos = t.localPosition, scale = t.localScale, a = b.min.z, b = b.max.z, extended = extended });
+        }
+
+        /// <summary>Chunk-local bounds of everything under t (meshes + solid box/mesh colliders). Works while inactive.</summary>
+        private static Bounds LocalBounds(Transform t, Matrix4x4 toLocal, bool includeTriggers)
+        {
+            bool any = false;
+            var result = new Bounds(toLocal.MultiplyPoint3x4(t.position), Vector3.zero);
+            void Add(Matrix4x4 m, Bounds lb)
+            {
+                Vector3 c = lb.center, e = lb.extents;
+                for (int i = 0; i < 8; i++)
+                {
+                    var p = m.MultiplyPoint3x4(c + new Vector3((i & 1) == 0 ? -e.x : e.x, (i & 2) == 0 ? -e.y : e.y, (i & 4) == 0 ? -e.z : e.z));
+                    if (!any) { result = new Bounds(p, Vector3.zero); any = true; } else result.Encapsulate(p);
+                }
+            }
+            foreach (var mf in t.GetComponentsInChildren<MeshFilter>(true))
+                if (mf.sharedMesh != null) Add(toLocal * mf.transform.localToWorldMatrix, mf.sharedMesh.bounds);
+            foreach (var col in t.GetComponentsInChildren<Collider>(true))
+            {
+                if (col.isTrigger && !includeTriggers) continue;
+                if (col is BoxCollider bc) Add(toLocal * bc.transform.localToWorldMatrix, new Bounds(bc.center, bc.size));
+                else if (col is MeshCollider mc && mc.sharedMesh != null) Add(toLocal * mc.transform.localToWorldMatrix, mc.sharedMesh.bounds);
+            }
+            return result;
+        }
+
+        /// <summary>Solid bounds of one collider only (an obstacle's hit box), chunk-local.</summary>
+        private static bool ColliderBounds(Collider col, Matrix4x4 toLocal, out Bounds b)
+        {
+            b = default;
+            if (col is BoxCollider bc) b = new Bounds(bc.center, bc.size);
+            else if (col is MeshCollider mc && mc.sharedMesh != null) b = mc.sharedMesh.bounds;
+            else return false;
+            Matrix4x4 m = toLocal * col.transform.localToWorldMatrix;
+            Vector3 c = b.center, e = b.extents;
+            var r = new Bounds(m.MultiplyPoint3x4(c - e), Vector3.zero);
+            for (int i = 1; i < 8; i++)
+                r.Encapsulate(m.MultiplyPoint3x4(c + new Vector3((i & 1) == 0 ? -e.x : e.x, (i & 2) == 0 ? -e.y : e.y, (i & 4) == 0 ? -e.z : e.z)));
+            b = r;
+            return true;
+        }
+
+        private void AnalyzeRows(float laneWidth, float mergeGap)
+        {
+            Cache();
+            rows = new List<ObstacleRow>();
+            Matrix4x4 toLocal = transform.worldToLocalMatrix;
+            int groundLayer = LayerMask.NameToLayer("Ground");
+
+            // Ground tops (platforms, ramps, hills) so a block standing ON a platform isn't read as a slide sign.
+            var ground = new List<Bounds>();
+            foreach (var col in GetComponentsInChildren<Collider>(true))
+                if (!col.isTrigger && col.gameObject.layer == groundLayer && col.GetComponent<Obstacle>() == null && ColliderBounds(col, toLocal, out var gb))
+                    ground.Add(gb);
+            float GroundAt(float x, float z)
+            {
+                float top = 0f;
+                foreach (var g in ground)
+                    if (x >= g.min.x && x <= g.max.x && z >= g.min.z && z <= g.max.z && g.size.z < chunkLength - 0.5f) top = Mathf.Max(top, g.max.y);
+                return top;
+            }
+
+            var pieces = new List<(Bounds b, LaneClear kind)>();
+            var walls = new List<Bounds>();
+            foreach (var o in obstacles)
+            {
+                var col = o.GetComponent<Collider>();
+                if (col == null || col.isTrigger || !ColliderBounds(col, toLocal, out var b)) continue;
+                if (b.size.z > LaneWallDepth) { walls.Add(b); continue; }
+                float g = GroundAt(b.center.x, b.center.z);
+                LaneClear kind = o.RequiredAbility != ThemeAbility.None ? LaneClear.Punch
+                    : b.min.y - g >= 1.0f ? LaneClear.Slide
+                    : b.max.y - g <= 1.25f ? LaneClear.Jump
+                    : LaneClear.Dodge;
+                pieces.Add((b, kind));
+            }
+            pieces.Sort((p, q) => p.b.min.z.CompareTo(q.b.min.z));
+
+            ObstacleRow row = null;
+            foreach (var (b, kind) in pieces)
+            {
+                if (row == null || b.min.z > row.back + mergeGap)
+                {
+                    row = new ObstacleRow { front = b.min.z, back = b.max.z };
+                    rows.Add(row);
+                }
+                row.back = Mathf.Max(row.back, b.max.z);
+                MarkLanes(row, b, kind, laneWidth);
+            }
+            // Lane walls (the parked truck) block their lane in every row they run alongside.
+            foreach (var w in walls)
+                foreach (var r in rows)
+                    if (w.max.z > r.front && w.min.z < r.back) MarkLanes(r, w, LaneClear.Dodge, laneWidth);
+        }
+
+        private static void MarkLanes(ObstacleRow row, Bounds b, LaneClear kind, float laneWidth)
+        {
+            const float halfPath = 0.9f;   // The player's capsule plus a little margin around each lane centre.
+            for (int lane = -1; lane <= 1; lane++)
+            {
+                float cx = lane * laneWidth;
+                if (b.max.x > cx - halfPath && b.min.x < cx + halfPath) row.Combine(lane + 1, kind);
+            }
         }
 
         /// <summary>

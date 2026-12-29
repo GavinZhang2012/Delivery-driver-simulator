@@ -49,6 +49,16 @@ namespace DeliveryDriver.Track
         [Tooltip("Chance weights (Easy, Medium, Hard) once Hard chunks are unlocked.")]
         [SerializeField] private Vector3 hardPhaseWeights = new Vector3(0.2f, 0.4f, 0.4f);
 
+        [Header("Reaction Spacing (Z-gap between obstacle rows)")]
+        [Tooltip("Push obstacle rows apart so the player always has time to react. Lane-blocking is never changed: only the gaps grow.")]
+        [SerializeField] private bool enforceRowSpacing = true;
+        [Tooltip("Seconds of road between one row and the next (gap = forward speed x this). A TrackTheme can override it.")]
+        [SerializeField, Min(0f)] private float minReactionTime = 0.45f;
+        [Tooltip("Used instead after a row with NO open lane (it forced a jump, slide or punch), unless the next row's open lane lines up with that row's jump/slide lane. A TrackTheme can override it.")]
+        [SerializeField, Min(0f)] private float postActionRecoveryTime = 0.6f;
+        [Tooltip("Obstacles closer than this along Z count as one row (staggered formations).")]
+        [SerializeField, Min(0f)] private float rowMergeGap = 3f;
+
         [Header("Floating Origin")]
         [Tooltip("When the player passes this Z, the whole world shifts back by that much.")]
         [SerializeField, Min(200f)] private float originShiftThreshold = 1000f;
@@ -68,6 +78,36 @@ namespace DeliveryDriver.Track
         private TrackSegment debugForced;
         private bool debugCycle;
         private int debugCycleIndex;
+        private float themeReactionTime, themeRecoveryTime;   // <= 0 = use the fields above.
+        private TrackSegment lastRowSegment;                  // Chunk holding the last row laid (its row + position give lastRowZ).
+        private ObstacleRow lastRow;
+        private readonly List<Vector2> inserts = new List<Vector2>();
+
+        /// <summary>Reaction time in use (seconds): the theme's override, else the inspector value.</summary>
+        public float MinReactionTime => themeReactionTime > 0f ? themeReactionTime : minReactionTime;
+        /// <summary>Post-action recovery time in use (seconds): the theme's override, else the inspector value.</summary>
+        public float PostActionRecoveryTime => themeRecoveryTime > 0f ? themeRecoveryTime : postActionRecoveryTime;
+        public bool EnforceRowSpacing { get => enforceRowSpacing; set => enforceRowSpacing = value; }
+        public float RowMergeGap => rowMergeGap;
+        /// <summary>Stats since the last Rebuild: rows checked, rows pushed back, metres of road inserted.</summary>
+        public int RowsChecked { get; private set; }
+        public int RowsPushed { get; private set; }
+        public float MetresInserted { get; private set; }
+
+        /// <summary>Per-map override from the TrackTheme (values <= 0 fall back to the inspector).</summary>
+        public void SetSpacingOverrides(float reactionTime, float recoveryTime)
+        {
+            themeReactionTime = reactionTime;
+            themeRecoveryTime = recoveryTime;
+        }
+
+        /// <summary>Gap the player needs after row <paramref name="prev"/> before row <paramref name="next"/>, at this speed.</summary>
+        public float RequiredGap(ObstacleRow prev, ObstacleRow next, float speed)
+        {
+            if (prev == null || next == null) return 0f;
+            bool recovery = prev.IsForcedAction && !next.IsAlignedAfter(prev);
+            return Mathf.Max(0f, speed) * (recovery ? PostActionRecoveryTime : MinReactionTime);
+        }
 
         /// <summary>A chunk was laid on the track (after its OnSpawned reset).</summary>
         public event System.Action<TrackSegment> SegmentPlaced;
@@ -133,6 +173,10 @@ namespace DeliveryDriver.Track
             Rebuilding?.Invoke();
             for (int i = active.Count - 1; i >= 0; i--) Recycle(i);
             lastPrefab = null;
+            lastRow = null;
+            lastRowSegment = null;
+            RowsChecked = RowsPushed = 0;
+            MetresInserted = 0f;
             float pz = player != null ? player.transform.position.z : 0f;
             float len = startSegment != null ? startSegment.ChunkLength : 40f;
             nextStartZ = Mathf.Floor(pz / len) * len - len;   // One chunk behind the player.
@@ -174,6 +218,7 @@ namespace DeliveryDriver.Track
                 nextStartZ = active[active.Count - 1].StartZ;
                 Recycle(active.Count - 1);
             }
+            RecomputeLastRow();
             Place(prefab);
             while (nextStartZ < player.transform.position.z + spawnAheadDistance) SpawnNext();
             return true;
@@ -232,10 +277,84 @@ namespace DeliveryDriver.Track
             seg.transform.position = new Vector3(0f, 0f, nextStartZ);   // Snap the entrance to the previous exit.
             seg.gameObject.SetActive(true);
             seg.OnSpawned(mods, roadTint);
+            SpaceRows(seg);
             active.Add(seg);
-            nextStartZ += seg.ChunkLength;
+            nextStartZ += seg.Length;
             lastPrefab = prefab;
             SegmentPlaced?.Invoke(seg);
+        }
+
+        /// <summary>
+        /// Reaction spacing. Walks the new chunk's rows in order; for each one:
+        ///   minRowSpacing = forwardSpeed * minReactionTime
+        ///   (forwardSpeed * postActionRecoveryTime after a row with no open lane, unless this row's
+        ///    open lane lines up with that row's jump/slide lane)
+        /// and clamps its Z to at least lastRowZ + that spacing. The difference is inserted as extra road
+        /// in the gap before the row (or in the chunk's flat entrance for its first row), so the
+        /// chunk stretches and everything after shifts with it. The first row compares against the
+        /// previous chunk's last row.
+        /// </summary>
+        private void SpaceRows(TrackSegment seg)
+        {
+            inserts.Clear();
+            seg.ApplyStretch(null);   // Authored layout first (a pooled chunk may still be stretched from last time).
+            var rows = seg.GetRows(player != null ? player.LaneWidth : 3f, rowMergeGap);
+            if (rows.Count == 0) return;
+            if (!enforceRowSpacing)
+            {
+                lastRow = rows[rows.Count - 1];
+                lastRowSegment = seg;
+                return;
+            }
+
+            float speed = player != null ? player.ForwardSpeed : 0f;
+            float shift = 0f;                       // Metres inserted so far in this chunk.
+            ObstacleRow prev = lastRowSegment != null && lastRowSegment.gameObject.activeInHierarchy ? lastRow : null;
+            float prevBack = prev != null ? lastRowSegment.RowBackZ(prev) - seg.StartZ : float.NegativeInfinity;   // Chunk-local.
+            bool prevInThisChunk = false;
+
+            foreach (var row in rows)
+            {
+                RowsChecked++;
+                if (prev != null)
+                {
+                    float need = RequiredGap(prev, row, speed);
+                    float gap = row.front + shift - prevBack;
+                    if (gap < need)
+                    {
+                        float add = need - gap;
+                        // Insert in the middle of the gap, or in the flat entrance for a chunk's first row.
+                        float splitZ = prevInThisChunk ? (prev.back + row.front) * 0.5f : Mathf.Min(TrackSegment.FlatZone * 0.5f, row.front * 0.5f);
+                        inserts.Add(new Vector2(splitZ, add));
+                        shift += add;
+                        RowsPushed++;
+                        MetresInserted += add;
+                    }
+                }
+                prev = row;
+                prevBack = row.back + shift;
+                prevInThisChunk = true;
+            }
+
+            if (inserts.Count > 0) seg.ApplyStretch(inserts);
+            lastRow = rows[rows.Count - 1];
+            lastRowSegment = seg;
+        }
+
+        /// <summary>After chunks are removed from the far end: the last row is in the last chunk that has one.</summary>
+        private void RecomputeLastRow()
+        {
+            lastRow = null;
+            lastRowSegment = null;
+            float lw = player != null ? player.LaneWidth : 3f;
+            for (int i = active.Count - 1; i >= 0; i--)
+            {
+                var r = active[i].GetRows(lw, rowMergeGap);
+                if (r.Count == 0) continue;
+                lastRow = r[r.Count - 1];
+                lastRowSegment = active[i];
+                return;
+            }
         }
 
         private void Recycle(int index)

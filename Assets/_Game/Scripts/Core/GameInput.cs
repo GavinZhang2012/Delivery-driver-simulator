@@ -14,6 +14,7 @@ namespace DeliveryDriver.Core
     ///   Slide / fast-fall   S, Down arrow, Left Ctrl
     ///   Punch (Main Street) E, F, left mouse
     ///   Restart             R            Debug theme switch  1 / 2 / 3
+    ///   Pause / resume      Esc, P
     /// </summary>
     public static class GameInput
     {
@@ -23,8 +24,13 @@ namespace DeliveryDriver.Core
         public static bool RightPressed => Down(KeyCode.D) || Down(KeyCode.RightArrow);
         public static bool JumpPressed => Down(KeyCode.Space) || Down(KeyCode.W) || Down(KeyCode.UpArrow);
         public static bool SlidePressed => Down(KeyCode.S) || Down(KeyCode.DownArrow) || Down(KeyCode.LeftControl);
-        public static bool PunchPressed => Down(KeyCode.E) || Down(KeyCode.F) || Input.GetMouseButtonDown(0);
+        public static bool PunchPressed => Down(KeyCode.E) || Down(KeyCode.F) || (Input.GetMouseButtonDown(0) && !PointerOverUI);
         public static bool RestartPressed => Down(KeyCode.R);
+        public static bool PausePressed => Down(KeyCode.Escape) || Down(KeyCode.P);
+
+        /// <summary>True while the mouse is over a uGUI element (so clicking Pause doesn't also punch).</summary>
+        public static bool PointerOverUI =>
+            UnityEngine.EventSystems.EventSystem.current != null && UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject();
 
         /// <summary>Returns 0-8 if a number key 1-9 was pressed this frame, otherwise -1.</summary>
         public static int NumberPressed()

@@ -13,7 +13,8 @@ A satirical 3-lane endless runner in Unity 6000.7.1f1 with URP. You play a dead-
 | Auto-Delivery: package pickups, House/Porch zones, auto-thrown pooled packages, tips + score (`DeliveryCarrier`) | done, checked by `-ddtest` |
 | Greybox Choice Tunnel (one gate per map, spawned on demand) + Stage Tester editor window | done |
 | Priority Mystery Parcels + 5 power-ups (`PowerUpManager`) | done, each effect checked by `-ddtest` |
-| Random choice-tunnel placement, Delivery Stars, menus, final art | later |
+| Game loop UI (title, run HUD, pause, Shift Terminated) + local high scores (`GameFlow`, `SaveManager`) | done, checked by `-ddtest` |
+| Random choice-tunnel placement, Delivery Stars, final art | later |
 
 ## Auto-Delivery
 
@@ -23,10 +24,10 @@ There are no coins, Tips markers or item boxes on the road. Deliveries are the o
 1. **Packages:** every chunk gets 2-3 brown packages, the first about 40 m into a run. That's roughly one package every 17 m. Running through one gives +10 score.
 2. **Houses:** houses line both sides of the whole road, one every 8 m. Most are **red** and want nothing. Each package turns one house 1-3 chunks ahead **purple**, which is its address, so many orders are open at once. Once a house gets its package, it flashes and goes back to red.
 3. **Delivering:** pass the house in **any lane** with the package and it's thrown to the porch automatically (the lilac band across the road is the porch zone). The house flashes gold, then white; you get +1 tip and +50 score.
-4. **Missed delivery:** missing a package costs 50 score (Miss Penalty; the score never goes below 0). A red banner says so.
-5. **Double packages:** about 1 in 4 spots (Double Chance) holds two boxes stacked together. Picking it up gives you both, and they go to one purple house; you throw both as you pass it. Each package of a double is worth **2×** (DeliveryCarrier > Double Multiplier): +20 each on pickup, +100 and 2 tips each on delivery. A double is worth 240 in all, against 120 for two singles. Missing a double costs 2 × 50. The HUD calls it "Next DOUBLE package" and shows the house as "x2", and you carry two stacked boxes.
+4. **Missed delivery:** driving past a package, or past its house while still holding it, fails that order. The package is dropped, the missed count goes up, and a red banner says so. Score does not change.
+5. **Double packages:** about 1 in 4 spots (Double Chance) holds two boxes stacked together. Picking it up gives you both, and they go to one purple house; you throw both as you pass it. Each package of a double is worth **2×** (DeliveryCarrier > Double Multiplier): +20 each on pickup, +100 and 2 tips each on delivery. A double is worth 240 in all, against 120 for two singles. The HUD calls it "Next DOUBLE package" and shows the house as "x2", and you carry two stacked boxes.
 
-The HUD's top line shows the next package's lane and distance, and the next house. All of these values are on the DeliveryDirector inspector (Packages Per Chunk, House After Chunks, Miss Penalty and so on).
+The HUD's top line shows the next package's lane and distance, and the next house. All of these values are on the DeliveryDirector inspector (Packages Per Chunk, House After Chunks and so on).
 
 ## Priority Mystery Parcels (? boxes) and power-ups
 
@@ -48,6 +49,16 @@ The PowerUpManager only touches the player through three hooks on `PlayerControl
 
 The HUD lists active power-ups with time left, and shows a yellow banner on pickup and when the shield pops.
 
+## Game loop and high scores
+
+`GameFlow` (on DevRun) runs the shift: **Title -> Running <-> Paused -> Shift Terminated -> Retry / Menu**. It only sets `Time.timeScale` and listens for the crash, so movement, physics, power-ups and delivery maths are untouched.
+
+- **Title overlay:** shown on Play. The road is frozen behind it until you click **Start Shift** (or press Enter). It shows Best Tips, Best Distance and Lifetime Tips. Untick GameFlow > Show Title to skip it while iterating.
+- **Run HUD** (uGUI + TextMeshPro, `RunHUD`): Tips, Distance and Score at the top right, the next order at the top centre, active power-ups with time left, banners for pickups, misses and the shield popping, and a pause button. **Esc / P** pauses ("Unpaid Break": Resume, Retry Shift, Quit to Menu).
+- **Shift Terminated** (`GameOverUI`): appears about 1 s after a crash, once the wipeout has played. It shows Run vs Best Tips and Distance (NEW BEST! when beaten), shift length and lifetime tips. **Retry Shift** (or Enter / R) starts a fresh run with no title; **Quit to Menu** goes back to the title. Both reload the scene, so no state from the old run can leak.
+- **Saving** (`SaveManager`, PlayerPrefs): BestDistance, BestTips and TotalLifetimeTips are recorded at the moment of the crash. Packages still in the air when you crash don't count. The bots save under a separate `ddbot_` prefix, so they never touch your records.
+- The OnGUI debug box (speed, lane, chunk) shows only in the editor and dev builds; **F1** toggles it.
+
 ## Stage Tester (Tools > Delivery Runner > Stage Tester)
 
 Also opens from the PlayerController's component menu: right-click > Open Stage Tester.
@@ -59,6 +70,8 @@ Also opens from the PlayerController's component menu: right-click > Open Stage 
   - Add or clear test packages.
   - Test Crash / Wipeout, and Restart.
   - Power-ups: Trigger Random Power-Up, one button per power-up (lit while active), Clear Power-Ups, and a live readout of what's running.
+  - Game loop: current state, Start Shift, Pause / Resume, Quit to Menu.
+- **Both modes:** the saved high scores, and Reset High Scores (editor saves are separate from the .exe's).
 - **Edit Mode:** the stage buttons pick which stage the next Play starts on (DevRunManager > Start Theme Index; -1 = Dev Map).
 - A checklist reports any missing system (spawner, themes, tunnel prefab) instead of erroring.
 - It's editor-only (Editor folder plus `#if UNITY_EDITOR`), so it never ships in the .exe.
@@ -67,13 +80,15 @@ Also opens from the PlayerController's component menu: right-click > Open Stage 
 
 ```
 Assets/_Game/
-  Scripts/Core     GameInput, ChaseCamera, DevRunManager (maps / restart), MovementModifiers, IPunchable
+  Scripts/Core     GameInput, ChaseCamera, DevRunManager (maps / restart), GameFlow (title/pause/game over), SaveManager, MovementModifiers, IPunchable
   Scripts/Player   PlayerController, DeliveryCarrier, PowerUpManager, PowerUpType
   Scripts/Track    TrackSegment, SegmentSpawner, TrackTheme (SO), Obstacle, BreakableBarrier,
-                   PackagePickup, DeliveryTarget, DeliveryDirector, MysteryParcel, MysteryParcelDirector, ChoiceTunnel/Gate
-  Scripts/UI       GreyboxDebugHud
+                   PackagePickup, DeliveryTarget, DeliveryDirector, MysteryParcel, MysteryParcelDirector, ChoiceTunnel/Gate,
+                   ObstacleRow (row analysis for reaction spacing)
+  Scripts/UI       RunHUD, GameOverUI, TitleOverlay (uGUI + TextMeshPro), GreyboxDebugHud (dev box, F1)
   Scripts/Dev      DevAutotest (-ddtest), DevPlaythrough (-ddplay)
-  Scripts/Editor   DevMapBuilder (generates chunks + scene), DevMapAutoOpen, DevBuild
+  Scripts/Editor   DevMapBuilder (+ .UI.cs: generates chunks, scene and the GameUI canvas), DevMapAutoOpen, DevBuild
+Assets/TextMesh Pro         TMP Essential Resources (font, shaders, settings)
   Prefabs/DevChunks        9 chunk prefabs (Easy_*, Medium_*, Hard_*)
   ScriptableObjects/Themes the 3 TrackTheme assets
   Scenes/DevMap.unity
@@ -86,7 +101,9 @@ Assets/_Game/
 - **S / Ctrl**: slide on the ground, or fast-fall in the air
 - **E / F / left click**: punch (Main Street only)
 - **1 / 2 / 3**: switch map
-- **R** or the HUD button: restart
+- **R** or Retry Shift: restart
+- **Esc / P**: pause; **Enter**: Start Shift on the title, Retry on Shift Terminated
+- **F1**: show or hide the dev stats box
 
 ## Rules
 
@@ -129,6 +146,16 @@ Delivery spots on `TrackSegment`: Package Slots (one `PackagePickup` each) and H
 
 Layers: 8 Ground, 9 Obstacle, 10 Player, 11 Pickup.
 
+## Reaction spacing between obstacle rows
+
+The `SegmentSpawner` makes sure consecutive obstacle rows are never closer than the player can react to (SegmentSpawner > Reaction Spacing):
+
+- **Rows:** each chunk's obstacles are grouped into rows. Obstacles within Row Merge Gap (3 m) along Z count as one row, so a staggered formation is one row. Each lane of a row is open, jump, slide, punch or dodge. Long lane walls like the parked truck block their lane alongside rows instead of being rows themselves. Gated punch walls always count, so spacing doesn't depend on the map.
+- **Rule:** the gap from one row's far edge to the next row's near edge must be at least `forwardSpeed × Min Reaction Time` (0.45 s). After a row with **no open lane** (a forced jump, slide or punch), it must be at least `forwardSpeed × Post Action Recovery Time` (0.6 s). The exception: if the next row has an open lane in a lane where the previous row could be jumped or slid, the normal 0.45 s applies.
+- **Clamp:** when a chunk is laid (at the current speed), any row that's too close, including the first row against the previous chunk's last row, is pushed to `lastRowZ + required spacing`. The extra road goes in the gap before it, or in the chunk's flat entrance for its first row. Obstacles, houses, packages and ? boxes move with it; road, curbs, ramps, platforms and the truck stretch so everything stays connected. Which lanes are blocked, and how, never changes.
+- **Per map:** TrackTheme > Obstacle Row Spacing overrides both times (0 = use the spawner's).
+- **Effect on the current chunks:** at 18 m/s about 1 row pair in 4 needed pushing; at 30 m/s, the Gauntlet grows from 40 to about 53 m and the Truck to about 51 m. The `-ddtest` bot measures every row pair at both speeds.
+
 ## Making your own chunk
 
 1. Duplicate a prefab in `Prefabs/DevChunks` and give it a new name. The builder overwrites the original names.
@@ -158,4 +185,4 @@ The play build is at `Builds/Windows/DeliveryDriver.exe`.
 
 - The ragdoll is one rigid box with a spin, not a jointed ragdoll yet.
 - Power-up visuals are greybox: speed lines, a wire-frame bubble, a horseshoe magnet, a box drone, and a "2x TIPS" sign.
-- The debug HUD uses OnGUI. The real HUD will be uGUI or UI Toolkit.
+- The player-facing UI is greybox uGUI (flat boxes, LiberationSans). Only the dev stats box still uses OnGUI.

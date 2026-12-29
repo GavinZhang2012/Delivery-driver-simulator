@@ -84,11 +84,147 @@ namespace DeliveryDriver.Dev
             yield return SpeedLockTest();
             run.ApplyTheme(0);
             yield return PowerUpTest();
+            yield return RowSpacingTest();
             run.ApplyTheme(0);
             yield return RampTest();
             yield return SideHitTest();
             yield return CrashTest();
+            yield return GameLoopTest();
             Finish();
+        }
+
+        /// <summary>
+        /// Lays every chunk in turn at 18 and 30 m/s and measures each consecutive row gap against
+        /// speed x reaction time (or x recovery time after a forced jump/slide/punch row).
+        /// Runs once with spacing off (the authored layout) and once with it on.
+        /// </summary>
+        private IEnumerator RowSpacingTest()
+        {
+            run.ApplyTheme(0);
+            foreach (float speed in new[] { 18f, 30f })
+            {
+                player.SpeedLock = speed;
+                yield return null;
+                yield return null;
+                foreach (bool enforce in new[] { false, true })
+                {
+                    spawner.EnforceRowSpacing = enforce;
+                    int pairs = 0, bad = 0, pushed = 0;
+                    float worst = float.MaxValue, added = 0f;
+                    string worstAt = "", lengths = "";
+                    // Layouts: every chunk in sequence (all chunk-to-chunk joins), then each chunk repeated.
+                    for (int layout = -1; layout < spawner.SegmentPrefabs.Count; layout++)
+                    {
+                        if (layout < 0) spawner.DebugCycleAll(); else spawner.DebugForce(spawner.SegmentPrefabs[layout]);
+                        spawner.Rebuild();
+                        yield return null;
+                        pushed += spawner.RowsPushed;
+                        added += spawner.MetresInserted;
+                        TrackSegment prevSeg = null;
+                        ObstacleRow prev = null;
+                        foreach (var seg in spawner.ActiveSegments)
+                        {
+                            var rows = seg.GetRows(player.LaneWidth, spawner.RowMergeGap);
+                            if (layout >= 0 && seg.SourcePrefab == spawner.SegmentPrefabs[layout] && !lengths.Contains(seg.name))
+                                lengths += $"\n    {seg.name}: {seg.Length:0.0} m, rows {string.Join("  ", rows)}";
+                            foreach (var r in rows)
+                            {
+                                if (prev != null)
+                                {
+                                    pairs++;
+                                    float gap = seg.RowFrontZ(r) - prevSeg.RowBackZ(prev);
+                                    float need = spawner.RequiredGap(prev, r, player.ForwardSpeed);
+                                    if (gap < need - 0.05f) bad++;
+                                    if (gap - need < worst) { worst = gap - need; worstAt = $"{prevSeg.name} {prev} -> {seg.name} {r}: gap {gap:0.0} m, need {need:0.0} m"; }
+                                }
+                                prev = r;
+                                prevSeg = seg;
+                            }
+                        }
+                    }
+                    Log($"row spacing {(enforce ? "ON " : "OFF")} at {speed:0} m/s: {pairs} row pairs, {bad} closer than reaction distance, " +
+                        $"{pushed} rows pushed (+{added:0} m road); tightest: {worstAt}" + (enforce ? lengths : ""));
+                }
+            }
+            spawner.EnforceRowSpacing = true;
+            player.SpeedLock = 0f;
+            spawner.DebugForce(Chunk("Easy_OpenRoad"));
+            spawner.Rebuild();
+            yield return new WaitForSeconds(0.5f);
+        }
+
+        private void SaveTest()
+        {
+            SaveManager.ResetAll();
+            var a = SaveManager.RecordRun(100f, 5);
+            var b = SaveManager.RecordRun(50f, 9);
+            Log($"save: run1 newBestDist {a.newBestDistance} newBestTips {a.newBestTips}; run2 newBestDist {b.newBestDistance} newBestTips {b.newBestTips}; " +
+                $"stored best {SaveManager.BestDistance:0} m / {SaveManager.BestTips} tips / lifetime {SaveManager.TotalLifetimeTips} (expect 100 / 9 / 14), prefix '{SaveManager.KeyPrefix}'");
+            SaveManager.ResetAll();
+        }
+
+        private void Refind()
+        {
+            run = FindAnyObjectByType<DevRunManager>();
+            player = run.Player;
+            spawner = run.Spawner;
+        }
+
+        /// <summary>Shift Terminated panel, Retry, Pause, title overlay, Start Shift (scene reloads in between).</summary>
+        private IEnumerator GameLoopTest()
+        {
+            SaveTest();
+            var flow = run.GetComponent<GameFlow>();
+            if (flow == null) { Log("FAIL game loop: no GameFlow"); yield break; }
+
+            // 1. The crash from CrashTest -> Shift Terminated panel after the wipeout delay.
+            float t0 = Time.realtimeSinceStartup;
+            while (flow.Current != GameFlow.State.GameOver && Time.realtimeSinceStartup - t0 < 4f) yield return null;
+            yield return new WaitForSecondsRealtime(0.2f);
+            var go = FindAnyObjectByType<DeliveryDriver.UI.GameOverUI>();
+            Log($"game over: state {flow.Current}, panel showing {(go != null && go.IsShowing)}, run {flow.LastRun.distance:0} m / {flow.LastRun.tips} tips, " +
+                $"best {flow.LastRun.bestDistance:0} m / {flow.LastRun.bestTips} tips (new {flow.LastRun.newBestDistance}/{flow.LastRun.newBestTips}), saved best {SaveManager.BestDistance:0} m, reason '{flow.LastCrashReason}'");
+            Shot("gameover");
+            yield return new WaitForSecondsRealtime(0.3f);
+
+            // 2. Retry Shift: fresh scene, straight into the run.
+            flow.RetryShift();
+            yield return new WaitForSecondsRealtime(1.2f);
+            Refind();
+            flow = run.GetComponent<GameFlow>();
+            var carrier = player.GetComponent<DeliveryCarrier>();
+            Log($"retry: state {flow.Current}, timeScale {Time.timeScale:0}, crashed {player.IsCrashed}, distance {player.Distance:0} m, tips {(carrier != null ? carrier.deliveredTips : -1)}");
+
+            // 3. Pause freezes the run; resume continues it.
+            flow.Pause();
+            yield return null;
+            float d0 = player.Distance;
+            yield return new WaitForSecondsRealtime(0.6f);
+            Shot("pause");
+            yield return null;   // The capture happens at the end of the frame: keep the pause until then.
+            float d1 = player.Distance;
+            flow.Resume();
+            yield return new WaitForSecondsRealtime(0.6f);
+            Log($"pause: moved {d1 - d0:0.00} m while paused (timeScale was 0), {player.Distance - d1:0.0} m in 0.6 s after resume, state {flow.Current}");
+
+            // 4. Quit to Menu -> title overlay holds the run until Start Shift.
+            GameFlow.ForceTitleOnNextLoad = true;   // Bots normally skip the title.
+            flow.QuitToMenu();
+            yield return new WaitForSecondsRealtime(1.2f);
+            Refind();
+            flow = run.GetComponent<GameFlow>();
+            var title = FindAnyObjectByType<DeliveryDriver.UI.TitleOverlay>();
+            d0 = player.Distance;
+            yield return new WaitForSecondsRealtime(0.6f);
+            Shot("title");
+            yield return null;
+            Log($"title: state {flow.Current}, overlay showing {(title != null && title.IsShowing)}, timeScale {Time.timeScale:0}, moved {player.Distance - d0:0.00} m while on the title");
+            flow.StartShift();
+            yield return new WaitForSecondsRealtime(1.5f);
+            Shot("hud_running");
+            yield return null;
+            Log($"start shift: state {flow.Current}, overlay showing {(title != null && title.IsShowing)}, distance {player.Distance:0.0} m after 1.5 s");
+            SaveManager.ResetAll();
         }
 
         private IEnumerator JumpTest(string shotName)
@@ -503,7 +639,7 @@ namespace DeliveryDriver.Dev
 
         private IEnumerator QuitSoon()
         {
-            yield return new WaitForSeconds(0.5f);
+            yield return new WaitForSecondsRealtime(0.5f);
             Application.Quit();
         }
     }

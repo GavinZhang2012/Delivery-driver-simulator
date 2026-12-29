@@ -10,7 +10,7 @@ namespace DeliveryDriver.Track
     /// matched to its own house a few chunks further on, so several orders are open at once.
     ///   - Run through a package to pick it up.
     ///   - Pass its house in ANY lane and the carrier throws it to the porch automatically.
-    ///   - Miss a package (or somehow get past its house still holding it) = missPenalty points lost.
+    ///   - Miss a package (or somehow get past its house still holding it) and the order fails. No score is lost.
     /// Unused package spots stay hidden; houses line the whole road and are red unless addressed (purple).
     ///
     /// Sits next to the SegmentSpawner and listens to its events, so chunk pooling keeps working.
@@ -36,9 +36,6 @@ namespace DeliveryDriver.Track
         [Tooltip("Chance that a package spot holds a DOUBLE: two packages in one spot for one house, each worth more (DeliveryCarrier > Double Multiplier).")]
         [SerializeField, Range(0f, 1f)] private float doubleChance = 0.25f;
 
-        [Header("Penalty")]
-        [SerializeField, Min(0)] private int missPenalty = 50;
-
         private class Job
         {
             public Transform packageSlot;
@@ -59,9 +56,6 @@ namespace DeliveryDriver.Track
         public event Action DeliveryCompleted;
 
         public int OpenOrders => jobs.Count;
-        public int MissPenalty => missPenalty;
-        /// <summary>Points the most recent miss cost (double for a missed double package).</summary>
-        public int LastMissPenalty { get; private set; }
         public float DoubleChance { get => doubleChance; set => doubleChance = Mathf.Clamp01(value); }
         public float LastMissTime { get; private set; } = -100f;
         public string LastMissReason { get; private set; } = "";
@@ -170,7 +164,7 @@ namespace DeliveryDriver.Track
         {
             // Address waiting orders first (oldest first), then hand out new packages in this chunk.
             AssignHouses(seg, null);
-            metresLaid += seg.ChunkLength;
+            metresLaid += seg.Length;
             if (metresLaid < firstDeliveryAfter) return;
             int count = UnityEngine.Random.Range(packagesPerChunk.x, packagesPerChunk.y + 1);
             for (int i = 0; i < count && jobs.Count < maxOpenOrders; i++)
@@ -284,8 +278,7 @@ namespace DeliveryDriver.Track
             if (carrier != null)
             {
                 int lost = Remaining(j);
-                LastMissPenalty = missPenalty * Mathf.Max(1, lost);
-                carrier.ApplyMissPenalty(LastMissPenalty);   // A missed double costs double.
+                carrier.RecordMiss();
                 if (j.collected) carrier.DropPackage(lost);
             }
             HideHouse(j);

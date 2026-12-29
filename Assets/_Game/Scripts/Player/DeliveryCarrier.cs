@@ -111,11 +111,10 @@ namespace DeliveryDriver.Player
             return true;
         }
 
-        /// <summary>A delivery was missed: lose points (score never goes below 0).</summary>
-        public void ApplyMissPenalty(int points)
+        /// <summary>A delivery was missed. The order fails; score is unchanged.</summary>
+        public void RecordMiss()
         {
             missedDeliveries++;
-            score = Mathf.Max(0, score - points);
         }
 
         /// <summary>The package's address is behind us: it's no longer ours to deliver.</summary>

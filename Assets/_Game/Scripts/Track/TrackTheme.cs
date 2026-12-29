@@ -27,6 +27,12 @@ namespace DeliveryDriver.Track
         [Header("Movement Rules")]
         public MovementModifiers movement = new MovementModifiers();
 
+        [Header("Obstacle Row Spacing (0 = use the SegmentSpawner's value)")]
+        [Tooltip("Seconds of road between obstacle rows on this map (gap = speed x this).")]
+        [Min(0f)] public float minReactionTime = 0f;
+        [Tooltip("Seconds of road after a row with no open lane (forced jump / slide / punch) on this map.")]
+        [Min(0f)] public float postActionRecoveryTime = 0f;
+
         [Header("Greybox Look")]
         public Color groundColor = new Color(0.3f, 0.3f, 0.32f);
         public Color laneLineColor = Color.white;
