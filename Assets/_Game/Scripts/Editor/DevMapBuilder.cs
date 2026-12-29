@@ -33,7 +33,7 @@ namespace DeliveryDriver.EditorTools
         public const string ScenePath = Root + "/Scenes/DevMap.unity";
 
         /// <summary>Bump when the generated content changes; the editor then regenerates it once (DevMapAutoOpen).</summary>
-        public const int Version = 16;   // 16 = map abilities on E (snowboard, rocket) + cars + kickers. 15 =per-map chunk pools + 8 map-specific chunks (30 total). 14 =no lilac porch bands on the road + "+$N" side feed. 13 =slower speed ramp (0.3 m/s per 100 m, cap at ~6 km). 12 =~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
+        public const int Version = 17;   // 17 = AudioManager. 16 =map abilities on E (snowboard, rocket) + cars + kickers. 15 =per-map chunk pools + 8 map-specific chunks (30 total). 14 =no lilac porch bands on the road + "+$N" side feed. 13 =slower speed ramp (0.3 m/s per 100 m, cap at ~6 km). 12 =~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
         public const string VersionFile = "ProjectSettings/DeliveryDriver_DevMapVersion.txt";
 
         public static bool IsUpToDate =>
@@ -145,6 +145,26 @@ namespace DeliveryDriver.EditorTools
             var flow = run.AddComponent<GameFlow>();
             Set(flow, "run", manager);
             BuildGameUI(flow, director);   // DevMapBuilder.UI.cs: title, run HUD, pause, Shift Terminated.
+
+            // Audio: music + SFX hooks (drop clips into the AudioManager's slots; empty slots stay silent).
+            // It's a prefab made ONCE and never rebuilt, so clips you assign survive Dev Map regenerations.
+            const string audioPrefabPath = "Assets/_Game/Prefabs/AudioManager.prefab";
+            var audioPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(audioPrefabPath);
+            if (audioPrefab == null)
+            {
+                Directory.CreateDirectory("Assets/_Game/Prefabs");
+                var audio = new GameObject("AudioManager");
+                var music = audio.AddComponent<AudioSource>();
+                music.loop = true; music.playOnAwake = false;
+                var sfxSrc = audio.AddComponent<AudioSource>();
+                sfxSrc.playOnAwake = false;
+                var am = audio.AddComponent<AudioManager>();
+                Set(am, "musicSource", music);
+                Set(am, "sfxSource", sfxSrc);
+                audioPrefab = PrefabUtility.SaveAsPrefabAsset(audio, audioPrefabPath);
+                UnityEngine.Object.DestroyImmediate(audio);
+            }
+            PrefabUtility.InstantiatePrefab(audioPrefab, scene);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };

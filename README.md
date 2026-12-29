@@ -202,6 +202,26 @@ The `SegmentSpawner` makes sure consecutive obstacle rows are never closer than 
 - **Per map:** TrackTheme > Obstacle Row Spacing overrides both times (0 = use the spawner's).
 - **Effect on the current chunks:** at 18 m/s about 1 row pair in 4 needed pushing; at 30 m/s, the Gauntlet grows from 40 to about 53 m and the Truck to about 51 m. The `-ddtest` bot measures every row pair at both speeds.
 
+## Audio
+
+`AudioManager` (its own GameObject in the Dev Map; survives Retry / Quit to Menu so music doesn't restart):
+
+- **Music:** looping source. Plays the current map's `TrackTheme > Audio > Music`, else the AudioManager's Default Music. Ducks while paused.
+- **SFX:** one slot per hook, each with a clip, volume and "randomize pitch" (±0.08; on by default for LaneSwitch, Jump, Slide, PackageDelivery). An empty slot is skipped silently.
+- **Volumes:** Master = AudioListener.volume; the SFX and Music sliders scale the two sources live.
+
+| Hook | Fired by |
+|---|---|
+| LaneSwitch / Jump / Slide | PlayerController.LaneChanged / Jumped / SlideStarted |
+| PackageDelivery | DeliveryCarrier.PackageDelivered |
+| ObstacleSmash | PowerUpManager.ObstacleShattered, BreakableBarrier.AnyBroken (punch) |
+| PowerUpPickup / ShieldBreak | PowerUpManager.PowerUpStarted / ShieldPopped |
+| CrashGameOver | PlayerController.Crashed |
+| ButtonClick | every uGUI button, plus keyboard Start / Pause / Resume (once per frame) |
+| UpgradeBuy | UpgradeManager.Purchased (shop Buy buttons don't also click) |
+
+To add sounds: open **`Assets/_Game/Prefabs/AudioManager.prefab`** and drop `.wav` files into the slots (edit the prefab, not the scene copy: the Dev Map scene is regenerated, the prefab never is). Per-map music goes on each TrackTheme asset. **Stage Tester > Test Audio Hooks** (Play Mode) has a button per hook plus live fire counts, so you can check the wiring before you have any clips.
+
 ## Map abilities (E)
 
 E (also F / left click) does something different on each map (TrackTheme > Movement > Abilities). `MapAbilities` on the Player handles the snowboard and rocket, using their own PlayerController hooks (`AbilitySpeedMultiplier`, `AbilityLiftHeight`, `LaunchToHeight`) so they never fight the power-ups. Everything switches off on a crash or a map change.

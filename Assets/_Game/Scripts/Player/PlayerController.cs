@@ -112,6 +112,8 @@ namespace DeliveryDriver.Player
         public event Action Landed;
         public event Action SlideStarted;
         public event Action Punched;
+        /// <summary>A lane change was accepted (new target lane). Not fired at the road's edge.</summary>
+        public event Action<int> LaneChanged;
         /// <summary>Fires once per crash. The string is the obstacle's crash reason.</summary>
         public event Action<string> Crashed;
 
@@ -338,7 +340,9 @@ namespace DeliveryDriver.Player
         public void RequestLaneChange(int direction)
         {
             if (IsCrashed) return;
+            int before = targetLane;
             targetLane = Mathf.Clamp(targetLane + Math.Sign(direction), -1, 1);
+            if (targetLane != before) LaneChanged?.Invoke(targetLane);
         }
 
         public void RequestJump() { if (!IsCrashed) jumpRequestTime = Time.time; }

@@ -101,6 +101,8 @@ namespace DeliveryDriver.EditorTools
                 DrawPlayerControls(r);
                 EditorGUILayout.Space(6f);
                 DrawPowerUpControls(r);
+                EditorGUILayout.Space(6f);
+                DrawAudioHooks();
             }
             if (!playing) EditorGUILayout.HelpBox("Track, speed, package, power-up and crash controls work in Play Mode.", MessageType.None);
 
@@ -110,6 +112,40 @@ namespace DeliveryDriver.EditorTools
                 EditorGUILayout.LabelField(lastAction, EditorStyles.miniLabel);
             }
             EditorGUILayout.EndScrollView();
+        }
+
+        /// <summary>
+        /// Test Audio Hooks: one button per SFX hook (fires it exactly like the game does) and a live
+        /// count of how often each hook fired from real gameplay, so wiring can be checked before any
+        /// .wav files exist. Empty slots are silent but still counted.
+        /// </summary>
+        private void DrawAudioHooks()
+        {
+            EditorGUILayout.LabelField("Test Audio Hooks", EditorStyles.boldLabel);
+            var am = AudioManager.Instance;
+            if (am == null)
+            {
+                EditorGUILayout.HelpBox("No AudioManager running (Play Mode, Dev Map v17+).", MessageType.None);
+                return;
+            }
+            EditorGUILayout.LabelField($"Music: {(am.CurrentMusic != null ? am.CurrentMusic.name : "none assigned")}   " +
+                                       $"Music vol {am.MusicSourceVolume:0.00}   SFX vol {am.SfxSourceVolume:0.00}   Master {AudioListener.volume:0.00}", EditorStyles.miniLabel);
+            EditorGUILayout.LabelField($"Last hook: {(am.LastHook.HasValue ? am.LastHook.Value.ToString() : "-")}", EditorStyles.miniLabel);
+            int n = AudioManager.HookCount;
+            for (int i = 0; i < n; i += 2)
+            {
+                EditorGUILayout.BeginHorizontal();
+                for (int k = i; k < i + 2 && k < n; k++)
+                {
+                    var h = (SfxHook)k;
+                    var clip = am.ClipFor(h);
+                    string label = $"{h}  x{am.FireCount(h)}{(clip != null ? "" : "  (no clip)")}";
+                    if (GUILayout.Button(label)) { am.Play(h); lastAction = $"Audio hook {h} fired{(clip != null ? $": {clip.name}" : " (no clip assigned, silent)")}."; }
+                }
+                EditorGUILayout.EndHorizontal();
+            }
+            if (GUILayout.Button("Fire every hook")) { for (int k = 0; k < n; k++) am.Play((SfxHook)k); lastAction = "Fired all audio hooks."; }
+            if (Application.isPlaying) Repaint();   // Live counts.
         }
 
         /// <summary>Mode banner plus a checklist of the systems this window drives.</summary>

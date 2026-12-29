@@ -102,6 +102,7 @@ namespace DeliveryDriver.Dev
             yield return SideHitTest();
             yield return CrashTest();
             yield return GameLoopTest();
+            AudioTest();
             Finish();
         }
 
@@ -163,6 +164,24 @@ namespace DeliveryDriver.Dev
             spawner.DebugForce(Chunk("Easy_OpenRoad"));
             spawner.Rebuild();
             yield return new WaitForSeconds(0.5f);
+        }
+
+        /// <summary>Audio hooks: what fired during the whole test run, and empty slots stay silent (no console noise).</summary>
+        private void AudioTest()
+        {
+            var am = AudioManager.Instance;
+            if (am == null) { Log("audio: FAIL no AudioManager"); return; }
+            Log($"audio hooks fired during the tests: {am.Summary()}");
+            int noise = 0;
+            Application.LogCallback count = (msg, st, type) => { if (type != LogType.Log) noise++; };
+            Application.logMessageReceived += count;
+            for (int k = 0; k < AudioManager.HookCount; k++) am.Play((SfxHook)k);
+            Application.logMessageReceived -= count;
+            float userSfx = GameSettings.SfxVolume;   // Shared with the real game's PlayerPrefs: put it back.
+            GameSettings.SfxVolume = 0.25f;
+            float sfxVol = am.SfxSourceVolume;
+            GameSettings.SfxVolume = userSfx;
+            Log($"audio: fired every hook once more with empty slots -> {noise} warnings/errors (expect 0); SFX slider 0.25 -> source volume {sfxVol:0.00}; music '{(am.CurrentMusic != null ? am.CurrentMusic.name : "none")}'");
         }
 
         /// <summary>E abilities: cars drive at you (Main Street), snowboard + kickers (Frostbite), rocket (Zero-G).</summary>

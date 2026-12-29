@@ -27,6 +27,10 @@ namespace DeliveryDriver.Track
         [Header("Movement Rules")]
         public MovementModifiers movement = new MovementModifiers();
 
+        [Header("Audio")]
+        [Tooltip("Background music on this map. Empty = the AudioManager's default track.")]
+        public AudioClip music;
+
         [Header("Chunks")]
         [Tooltip("The chunks this map is built from (picked by difficulty as usual). Empty = every chunk on the SegmentSpawner. " +
                  "Keep every chunk passable on every map: a map switch keeps the track already laid ahead.")]
