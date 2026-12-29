@@ -60,6 +60,9 @@ namespace DeliveryDriver.Track
 
         public int OpenOrders => jobs.Count;
         public int MissPenalty => missPenalty;
+        /// <summary>Points the most recent miss cost (double for a missed double package).</summary>
+        public int LastMissPenalty { get; private set; }
+        public float DoubleChance { get => doubleChance; set => doubleChance = Mathf.Clamp01(value); }
         public float LastMissTime { get; private set; } = -100f;
         public string LastMissReason { get; private set; } = "";
 
@@ -281,7 +284,8 @@ namespace DeliveryDriver.Track
             if (carrier != null)
             {
                 int lost = Remaining(j);
-                carrier.ApplyMissPenalty(missPenalty * lost);   // A missed double costs double.
+                LastMissPenalty = missPenalty * Mathf.Max(1, lost);
+                carrier.ApplyMissPenalty(LastMissPenalty);   // A missed double costs double.
                 if (j.collected) carrier.DropPackage(lost);
             }
             HideHouse(j);

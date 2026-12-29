@@ -23,6 +23,7 @@ There are no coins, Tips markers or item boxes on the road. Deliveries are the o
 2. **Houses:** houses line both sides of the whole road, one every 8 m. Most are **red** and want nothing. Each package turns one house 1-3 chunks ahead **purple**, which is its address, so many orders are open at once. Once a house gets its package, it flashes and goes back to red.
 3. **Delivering:** pass the house in **any lane** with the package and it's thrown to the porch automatically (the lilac band across the road is the porch zone). The house flashes gold, then white; you get +1 tip and +50 score.
 4. **Missed delivery:** missing a package costs 50 score (Miss Penalty; the score never goes below 0). A red banner says so.
+5. **Double packages:** about 1 in 4 spots (Double Chance) holds two boxes stacked together. Picking it up gives you both, and they go to one purple house; you throw both as you pass it. Each package of a double is worth **2×** (DeliveryCarrier > Double Multiplier): +20 each on pickup, +100 and 2 tips each on delivery. A double is worth 240 in all, against 120 for two singles. Missing a double costs 2 × 50. The HUD calls it "Next DOUBLE package" and shows the house as "x2", and you carry two stacked boxes.
 
 The HUD's top line shows the next package's lane and distance, and the next house. All of these values are on the DeliveryDirector inspector (Packages Per Chunk, House After Chunks, Miss Penalty and so on).
 
@@ -82,7 +83,8 @@ Assets/_Game/
 | light red | DUCK sign: slide |
 | dark red | block or truck: dodge |
 | orange-red | punch wall |
-| brown box | the current order's package |
+| brown box | a package |
+| two stacked brown boxes | double package (each worth 2×) |
 | red house | doesn't need a package (scenery) |
 | purple house | waiting for one of your packages; the lilac band across the road is its porch zone |
 | orange / cyan / indigo gates | Choice Tunnel to Main Street / Frostbite / Zero-G |

@@ -47,7 +47,7 @@ namespace DeliveryDriver.UI
             {
                 GUI.Label(new Rect(0, 12, Screen.width, 34), director.Status, order);
                 if (Time.time - director.LastMissTime < 1.8f)
-                    GUI.Label(new Rect(0, 50, Screen.width, 80), $"MISSED DELIVERY  -{director.MissPenalty}\n<size=20>{director.LastMissReason}</size>", missed);
+                    GUI.Label(new Rect(0, 50, Screen.width, 80), $"MISSED DELIVERY  -{director.LastMissPenalty}\n<size=20>{director.LastMissReason}</size>", missed);
             }
             var theme = p.CurrentTheme;
             var seg = run.Spawner.CurrentSegment;

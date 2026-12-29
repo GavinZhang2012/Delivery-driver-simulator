@@ -1,4 +1,4 @@
-﻿using System.Collections;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using DeliveryDriver.Core;
@@ -171,27 +171,44 @@ namespace DeliveryDriver.Dev
             carrier.score = 2000;   // Room for penalties to show.
             yield return null;
 
-            string[] modes = { "chase packages", "hold middle lane" };
-            float[] lengths = { 280f, 160f };
+            string[] modes = { "chase packages", "hold middle lane", "chase doubles only" };
+            float[] lengths = { 280f, 160f, 240f };
+            float chance0 = director.DoubleChance;
             for (int m = 0; m < modes.Length; m++)
             {
+                if (m == 2)
+                {
+                    director.DoubleChance = 1f;   // Every spot a double.
+                    spawner.Rebuild();
+                    yield return null;
+                }
+                int dels0 = carrier.deliveriesMade;
+                bool shotDouble = false, shotHeld = false;
                 int got0 = carrier.packagesCollected, tips0 = carrier.deliveredTips, missed0 = carrier.missedDeliveries, score0 = carrier.score;
-                float z0 = player.transform.position.z, t0 = Time.time;
+                float lastZ = player.transform.position.z, travelled = 0f, t0 = Time.time;
                 bool shot = false;
                 int maxOpen = 0;
-                while (player.transform.position.z < z0 + lengths[m] && Time.time - t0 < 30f && !player.IsCrashed)
+                while (travelled < lengths[m] && Time.time - t0 < 30f && !player.IsCrashed)
                 {
-                    int want = m == 0 ? director.TargetLane ?? player.CurrentLane : 0;
+                    float dz = player.transform.position.z - lastZ;   // Ignores the floating-origin jump back.
+                    if (dz > 0f) travelled += dz;
+                    lastZ = player.transform.position.z;
+                    int want = m != 1 ? director.TargetLane ?? player.CurrentLane : 0;
                     if (want != player.CurrentLane) player.RequestLaneChange(want - player.CurrentLane);
                     maxOpen = Mathf.Max(maxOpen, director.OpenOrders);
                     if (m == 0 && !shot && carrier.InFlight > 0) { Shot("delivery_throw"); shot = true; }
+                    if (m == 2 && !shotDouble && Time.time - t0 > 1.2f) { Shot("delivery_double_road"); shotDouble = true; }
+                    if (m == 2 && !shotHeld && carrier.carriedPackages >= 2) { Shot("delivery_double_held"); shotHeld = true; }
+                    if (m == 2 && !shot && carrier.InFlight >= 2) { Shot("delivery_double_throw"); shot = true; }
                     yield return null;
                 }
                 yield return new WaitForSeconds(0.6f);   // Let throws land.
-                Log($"delivery '{modes[m]}' over {lengths[m]:0} m: collected {carrier.packagesCollected - got0}, delivered +{carrier.deliveredTips - tips0}, " +
+                Log($"delivery '{modes[m]}' over {lengths[m]:0} m: collected {carrier.packagesCollected - got0}, delivered +{carrier.deliveredTips - tips0} tips " +
+                    $"({carrier.deliveriesMade - dels0} packages), " +
                     $"missed +{carrier.missedDeliveries - missed0}, score {score0} -> {carrier.score}, open orders up to {maxOpen}, crashed {player.IsCrashed}");
             }
-            Log($"delivery: StartDeliveryNow -> {director.StartDeliveryNow()}, status '{director.Status}'");
+            director.DoubleChance = chance0;
+            Log($"delivery: StartDeliveryNow ->{director.StartDeliveryNow()}, status '{director.Status}'");
             carrier.AddPackages(5);
             Log($"delivery: +5 test packages -> carrying {carrier.carriedPackages}");
             carrier.AddPackages(-carrier.carriedPackages);
@@ -307,8 +324,8 @@ namespace DeliveryDriver.Dev
 
         private IEnumerator Watchdog()
         {
-            yield return new WaitForSecondsRealtime(220f);
-            Log("FAIL watchdog: test took over 220 s");
+            yield return new WaitForSecondsRealtime(300f);
+            Log("FAIL watchdog: test took over 300 s");
             Finish();
         }
 

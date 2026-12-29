@@ -33,7 +33,7 @@ namespace DeliveryDriver.EditorTools
         public const string ScenePath = Root + "/Scenes/DevMap.unity";
 
         /// <summary>Bump when the generated content changes; the editor then regenerates it once (DevMapAutoOpen).</summary>
-        public const int Version = 6;   // 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
+        public const int Version = 7;   // 7 = double packages.2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
         public const string VersionFile = "ProjectSettings/DeliveryDriver_DevMapVersion.txt";
 
         public static bool IsUpToDate =>
@@ -387,7 +387,17 @@ namespace DeliveryDriver.EditorTools
                 visual.SetParent(root.transform, false);
                 Prim(PrimitiveType.Cube, "Box", visual, Vector3.zero, new Vector3(0.55f, 0.45f, 0.55f), "Package");
                 Prim(PrimitiveType.Cube, "Tape", visual, Vector3.zero, new Vector3(0.57f, 0.47f, 0.14f), "Tape");
-                Set(root.AddComponent<PackagePickup>(), "visual", visual);
+                // DOUBLE: a second box stacked on top (hidden unless the director makes this spot a double).
+                var top = new GameObject("DoubleTop").transform;
+                top.SetParent(visual, false);
+                top.localPosition = new Vector3(0f, 0.46f, 0f);
+                top.localRotation = Quaternion.Euler(0f, 25f, 0f);
+                Prim(PrimitiveType.Cube, "Box", top, Vector3.zero, new Vector3(0.5f, 0.42f, 0.5f), "Package");
+                Prim(PrimitiveType.Cube, "Tape", top, Vector3.zero, new Vector3(0.14f, 0.44f, 0.52f), "Tape");
+                top.gameObject.SetActive(false);
+                var pickup = root.AddComponent<PackagePickup>();
+                Set(pickup, "visual", visual);
+                Set(pickup, "doubleVisual", top.gameObject);
             }
         }
 
@@ -551,6 +561,8 @@ namespace DeliveryDriver.EditorTools
             var carrier = go.AddComponent<DeliveryCarrier>();
             Set(carrier, "projectileMaterial", Mat("Package"));
             Set(carrier, "carriedVisual", held);
+            var heldTop = Prim(PrimitiveType.Cube, "Package2", visual, new Vector3(0f, 1.52f, 0.42f), new Vector3(0.5f, 0.4f, 0.42f), "Package");
+            Set(carrier, "carriedExtraVisual", heldTop);
             return pc;
         }
 
