@@ -1,4 +1,4 @@
-﻿# Delivery Driver (working title)
+# Delivery Driver (working title)
 
 A satirical 3-lane endless runner in Unity 6000.7.1f1 with URP. You play a dead-serious courier carrying one package through absurd delivery zones.
 
@@ -27,8 +27,9 @@ There are no coins, Tips markers or item boxes on the road. Deliveries are the o
 `DeliveryDirector` (on the Track object) keeps the road busy:
 1. **Packages:** every chunk gets 7-10 brown packages, the first about 40 m into a run: roughly one every 5 m, spread over all 3 lanes. Besides the hand-placed spots, the builder adds a package spot every 3 m in each lane wherever it's reachable (no obstacle in or over it, not in an oncoming van's path). Running through one gives +10 score.
 2. **Houses:** houses line both sides of the whole road, one every 8 m. Most are **red** and want nothing. Each package turns one house 1-3 chunks ahead **purple**, which is its address, so many orders are open at once. Once a house gets its package, it flashes and goes back to red.
-3. **Delivering:** pass the house in **any lane** with the package and it's thrown to the porch automatically (its invisible porch zone covers the whole road; there's no marking on the ground). The house flashes gold, then white; you get +1 tip and +50 score. Every time your Tips go up, a green **+$N** slides into the feed on the right side of the screen (`TipFeed`; yellow with x2 during Double Tips), as well as the +$N that floats over the porch.
-4. **Missed delivery:** driving past a package, or past its house while still holding it, fails that order. The package is dropped, the missed count goes up, and a red banner says so. Score does not change.
+3. **Delivering:** pass the house in **any lane** with the package and it's thrown to the porch automatically (its invisible porch zone covers the whole road; there's no marking on the ground). The house flashes gold, then white; you get +1 tip and +50 score. Every time your Tips go up, a big outlined green **+$N** punches into the feed on the right side of the screen and the TIPS counter pulses green (`TipFeed`; yellow with x2 during Double Tips), as well as the +$N that floats over the porch.
+4. **Missed packages:** a package you don't pick up just disappears behind you: no banner, no penalty. Driving past a house while still holding its package quietly drops that package (counted in the dev stats only).
+5. **Collectable route:** each chunk's packages lie along ONE route you can follow and grab them all (`DeliveryDirector > Collectable Route`). Lane changes are only planned where there's room at the current speed (more on ice), never through a wall, never sideways up onto a platform, and each chunk's route starts where the last one ended. A bot that steers to the nearest package collects 100% on every map at 18 and 28 m/s (38-75 packages per 450 m), vs 64-75% with the old random spots.
 5. **Double packages:** about 1 in 4 spots (Double Chance) holds two boxes stacked together. Picking it up gives you both, and they go to one purple house; you throw both as you pass it. Each package of a double is worth **2×** (DeliveryCarrier > Double Multiplier): +20 each on pickup, +100 and 2 tips each on delivery. A double is worth 240 in all, against 120 for two singles. The HUD calls it "Next DOUBLE package" and shows the house as "x2", and you carry two stacked boxes.
 
 The HUD's top line shows the next package's lane and distance, and the next house. All of these values are on the DeliveryDirector inspector (Packages Per Chunk, House After Chunks and so on).
@@ -58,7 +59,7 @@ The HUD lists active power-ups with time left, and shows a yellow banner on pick
 `GameFlow` (on DevRun) runs the shift: **Title -> Running <-> Paused -> Shift Terminated -> Retry / Menu**. It only sets `Time.timeScale` and listens for the crash, so movement, physics, power-ups and delivery maths are untouched.
 
 - **Title overlay:** shown on Play. The road is frozen behind it until you click **Start Shift** (or press Enter). It shows Best Tips, Best Distance and Lifetime Tips. Untick GameFlow > Show Title to skip it while iterating.
-- **Run HUD** (uGUI + TextMeshPro, `RunHUD`): Tips, Distance and Score at the top right, the next order at the top centre, active power-ups with time left, banners for pickups, misses and the shield popping, a floating **+$X** (or **+$X x2!** during Double Tips) over each porch that gets a delivery, and a pause button.
+- **Run HUD** (uGUI + TextMeshPro, `RunHUD`): Tips, Distance and Score at the top right, the next order at the top centre, both on dark 55% panels sized to the text (the order text drops below the F1 debug box whenever that's showing), active power-ups with time left, banners for pickups and the shield popping, a floating **+$X** (or **+$X x2!** during Double Tips) over each porch that gets a delivery, and a pause button.
 - **Pause** (**Esc / P** or the HUD button, "Unpaid Break"): time eases to a stop over 0.12 s (GameFlow > Pause Ease Time) and the runner's controls lock at once (`GameInput.GameplayBlocked`), so a key pressed in a menu never jumps or switches lanes. Buttons: Resume, Settings, Retry Shift (sets timeScale back to 1 first), Quit to Menu.
 - **Settings** (from the title or the pause menu, `SettingsPanel`): Master, SFX and Music volume sliders and a Camera Shake toggle, saved in PlayerPrefs (`GameSettings`). Master drives `AudioListener.volume`; if you assign an AudioMixer to the panel, its exposed `MasterVolume` / `SFXVolume` / `MusicVolume` parameters are set too (in dB). There's no audio in the game yet, so SFX and Music are stored for when there is. It also lists the controls. Esc or Back closes it without resuming the run.
 - **Tip Shop** (title > Upgrades / Shop): see below.
@@ -155,20 +156,28 @@ Assets/TextMesh Pro         TMP Essential Resources (font, shaders, settings)
 - Punch walls need the Punch ability (`Obstacle.RequiredAbility`). The spawner hides them on maps that don't have it.
 - Sliding uses a tiny step offset so the CharacterController can't lift itself into DUCK signs.
 
+## Fog and shadows
+
+- **Distance fog:** ExponentialSquared, coloured like each map's sky so the far street melts into the horizon. Tweak it per map on the TrackTheme asset (**Distance Fog > Fog Density**, about 0.012-0.018; changes show live in Play Mode). Untick **Fog Matches Sky** to pick your own **Fog Color**. The plain Dev Map uses **Dev Fog Density** on DevRunManager. Switching maps (Choice Tunnel or 1/2/3) swaps the fog straight away.
+- **Golden hour:** the **Lighting Rig** object in the scene holds the Sun and the Global Volume (click them from its Inspector). The Sun is low (18° up) and warm, coming from behind-right so eaves and obstacles throw long shadows across the lanes. The Volume profile `Settings/DM_GoldenHour.asset` has ACES tonemapping, Color Adjustments (contrast +12, saturation +5) and Bloom (threshold 1.1, intensity 0.25, so only HDR-bright things like the gold beacon glow). The builder creates the profile once and keeps your tweaks after that.
+- **Sun shadows:** the Sun light uses its own bias (Depth 1.25, Normal 1.6) to stop the striped shadow acne under the eaves, and Soft Shadows are switched on in the URP asset. URP measures bias in shadow-map texels, so its numbers are bigger than the Built-in pipeline's 0.05 / 0.4.
+
 ## Dev Map colour guide
 
 | Colour | Meaning |
 |---|---|
 | grey | road (each map gets its own neutral grey) |
-| green | ramps and hills |
-| blue | raised platforms |
-| red | hazards |
-| bright red | low barrier: jump |
-| light red | DUCK sign: slide |
-| dark red | block or truck: dodge |
-| orange-red | punch wall |
-| darkest red | tall wall (weaves, squeezes): dodge only |
-| red-magenta with headlights | oncoming van: drives toward you down its lane |
+| light cool grey | sidewalk, from the curb under the houses (visual only) |
+| sage teal | ramps and hills |
+| slate violet | raised platforms |
+| snow white | snowboard kicker (Frostbite) |
+| **orange-yellow** (slight glow) | low barrier: **JUMP** |
+| **cyan** (slight glow) | DUCK sign: **SLIDE** |
+| **red** | block, truck or tall wall: **SWITCH LANES** |
+| **bright green** (glow) | punch wall: **PUNCH (E)** |
+| **magenta** with headlights (glow) | car / van driving at you: **MOVING**, its lane is closed |
+| **violet** (glow) | ice wall / force field / truck: only a white kicker gets you over or onto it |
+| gold beam + ring | the next house to deliver to (the one the HUD names) |
 | brown box | a package |
 | two stacked brown boxes | double package (each worth 2×) |
 | yellow ? box | Priority Mystery Parcel (random power-up) |
@@ -222,17 +231,21 @@ The `SegmentSpawner` makes sure consecutive obstacle rows are never closer than 
 
 To add sounds: open **`Assets/_Game/Prefabs/AudioManager.prefab`** and drop `.wav` files into the slots (edit the prefab, not the scene copy: the Dev Map scene is regenerated, the prefab never is). Per-map music goes on each TrackTheme asset. **Stage Tester > Test Audio Hooks** (Play Mode) has a button per hook plus live fire counts, so you can check the wiring before you have any clips.
 
-## Map abilities (E)
+## Map gear (part of each level)
 
-E (also F / left click) does something different on each map (TrackTheme > Movement > Abilities). `MapAbilities` on the Player handles the snowboard and rocket, using their own PlayerController hooks (`AbilitySpeedMultiplier`, `AbilityLiftHeight`, `LaunchToHeight`) so they never fight the power-ups. Everything switches off on a crash or a map change.
+Each map has its own gear (TrackTheme > Movement > Abilities), and the levels are built around it. `MapAbilities` on the Player puts the snowboard / rocket on automatically while you're on that map (no button), using their own PlayerController hooks (`AbilitySpeedMultiplier`, `LaunchToHeight`) so they never fight the power-ups.
 
-| Map | E does | Details |
+| Map | Gear | Details |
 |---|---|---|
-| Main Street | **Punch** | Breaks the full-width barriers. The map also has **cars**: big orange boxes that drive at you (`Car` = MovingHazard, 10 m/s) in Easy_Traffic, Medium_TwoWayTraffic, Hard_Gridlock |
-| Frostbite | **Snowboard** (toggle) | A green board under your feet, x1.2 speed. Leaving the lip of a **cyan kicker** (`SnowboardRamp`) on the board launches you ~5 m up (6.5 m on Hard_BigAir). On foot a kicker is just a ramp. Chunks: Easy_Kicker, Medium_DoubleKicker, Hard_BigAir |
-| Zero-G | **Rocket** (toggle) | x1.8 speed, flies 5.4 m above the road (over every obstacle; no ground packages up there). Switching it off gives 1.5 s of invincibility while you drop back down |
+| Main Street | **Punch** (E / F / click) | Breaks the green full-width barriers. The map also has **cars**: big magenta boxes that drive at you (`Car` = MovingHazard, 10 m/s) |
+| Frostbite | **Snowboard** (always on) | x1.2 speed. Leaving the lip of a **snow-white kicker** (`SnowboardRamp`) launches you. **Violet ice walls** (`KickerObstacle`) can only be cleared off the kicker in front of them (lanes without one are closed), and **violet trucks** can only be landed on off their kicker (ride the roof for the packages, or dodge the truck). Packages hang along the arcs, so the kicker is the best line |
+| Zero-G | **Rocket** (always on) | x1.5 run speed on the ground (the map tops out at 24 m/s, so 36 m/s with the rocket, like the snowboard). White **launch pads** fire you over **violet force fields** |
 
-Tuning: Player > MapAbilities (speeds, launch height, rocket height, grace).
+Every map opens with its own **intro chunk(s)** right after the start road (TrackTheme > Intro Chunks), also when you switch to it: Main Street = hurdles, a punch wall and a car; Frostbite = kicker over an ice wall, then a kicker onto a truck; Zero-G = pad over a force field, then floaty hops.
+
+How the kicker maths works (heights, distances, slowest and fastest speeds) is in the comment above `KickerWall` in `DevMapBuilder.Maps.cs`. Kicker walls tell the row spacing how long you're in the air (`ObstacleRow.airSeconds`), so the next row never sits under your landing.
+
+Tuning: Player > MapAbilities (speeds, default launch height); each kicker's own Launch Height.
 
 ## Each map has its own chunks
 

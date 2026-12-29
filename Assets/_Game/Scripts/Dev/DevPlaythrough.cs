@@ -17,7 +17,7 @@ namespace DeliveryDriver.Dev
     /// </summary>
     public class DevPlaythrough : MonoBehaviour
     {
-        private enum Kind { Low, High, Block, Breakable }
+        private enum Kind { Low, High, Block, Breakable, Kicker }
 
         private struct Info { public Bounds b; public Kind kind; public int lane; }   // lane AllLanes = full width
 
@@ -125,7 +125,7 @@ namespace DeliveryDriver.Dev
             if (!driving || player.IsCrashed) return;
             float speed = Mathf.Max(1f, player.ForwardSpeed);
             float front = player.transform.position.z + 0.4f;
-            float look = Mathf.Max(25f, speed * 1.6f);
+            float look = Mathf.Max(60f, speed * 2.5f);   // Far enough to line up with a kicker before its ramp starts.
             float groundY = player.LastGroundY;
 
             ahead.Clear();
@@ -154,7 +154,7 @@ namespace DeliveryDriver.Dev
             {
                 int step = player.CurrentLane + System.Math.Sign(lanePlan - player.CurrentLane);
                 if (LaneClearAlongside(step, speed)) player.RequestLaneChange(step - player.CurrentLane);
-                else if (!player.IsGrounded && player.VerticalVelocity > -5f && NothingBelow()) player.RequestSlide();   // Fast-fall so we can switch sooner.
+                else if (!player.IsGrounded && player.VerticalVelocity > -5f && NothingBelow() && !KickerObstacleNear(speed)) player.RequestSlide();   // Fast-fall so we can switch sooner.
                 Trace(threat, "switching");
                 return;
             }
@@ -183,12 +183,65 @@ namespace DeliveryDriver.Dev
                 case Kind.Breakable:
                     if (dist < 3f) player.RequestPunch();
                     break;
+                case Kind.Kicker:
+                    // Only a kicker gets you over / onto it: line up with one and ride it (the map gear launches us).
+                    if (!player.IsGrounded) break;
+                    int kl = KickerLane(th.b, front);
+                    if (kl != int.MinValue) { if (kl != player.CurrentLane) lanePlan = kl; break; }
+                    if (dist > speed * 0.7f + 3f) break;   // No kicker reachable: dodge it like a block.
+                    int fl = FreeLaneAround(th);
+                    if (fl != int.MinValue) lanePlan = fl;
+                    break;
             }
+        }
+
+        /// <summary>Nearest lane with a kicker still ahead (or under us) that launches over / onto this obstacle.</summary>
+        private int KickerLane(Bounds target, float front)
+        {
+            var ab = player.GetComponent<MapAbilities>();
+            if (ab == null || !ab.CanLaunch) return int.MinValue;
+            int best = int.MinValue;
+            foreach (var seg in spawner.ActiveSegments)
+                foreach (var k in seg.GetComponentsInChildren<SnowboardRamp>())
+                {
+                    float lip = k.LipZ;
+                    if (lip < front - 1f || lip > target.min.z || lip < target.min.z - 20f) continue;
+                    for (int lane = -1; lane <= 1; lane++)
+                    {
+                        float cx = lane * player.LaneWidth;
+                        if (k.MinX > cx || k.MaxX < cx || target.max.x <= cx - 0.9f || target.min.x >= cx + 0.9f) continue;
+                        if (best == int.MinValue || Mathf.Abs(lane - player.CurrentLane) < Mathf.Abs(best - player.CurrentLane)) best = lane;
+                    }
+                }
+            return best;
+        }
+
+        /// <summary>Flying toward / over a kicker wall or roof: never fast-fall into it.</summary>
+        private bool KickerObstacleNear(float speed)
+        {
+            float z = player.transform.position.z;
+            foreach (var i in ahead)
+                if (i.kind == Kind.Kicker && i.b.max.z > z - 1f && i.b.min.z < z + speed * 1.2f) return true;
+            return false;
+        }
+
+        /// <summary>A lane the obstacle doesn't cover (roofs only cover one lane).</summary>
+        private int FreeLaneAround(Info th)
+        {
+            int best = int.MinValue;
+            for (int lane = -1; lane <= 1; lane++)
+            {
+                float cx = lane * player.LaneWidth;
+                if (th.b.max.x > cx - 0.9f && th.b.min.x < cx + 0.9f) continue;
+                if (best == int.MinValue || Mathf.Abs(lane - player.CurrentLane) < Mathf.Abs(best - player.CurrentLane)) best = lane;
+            }
+            return best;
         }
 
         private static Kind Classify(Obstacle o, Bounds b, float groundY)
         {
             if (o is BreakableBarrier) return Kind.Breakable;
+            if (o is KickerObstacle) return Kind.Kicker;
             if (b.min.y - groundY > 0.9f) return Kind.High;
             if (b.max.y - groundY < 1.2f) return Kind.Low;
             return Kind.Block;

@@ -195,10 +195,11 @@ namespace DeliveryDriver.EditorTools
         private static void BuildTipFeed(Transform hudRoot)
         {
             // Right edge, a little above the middle: below the TIPS / power-up block, clear of the road.
-            var feed = Rect(hudRoot, "TipFeed", new Vector2(1f, 0.5f), new Vector2(-40, -40), new Vector2(360, 300));
+            var feed = Rect(hudRoot, "TipFeed", new Vector2(1f, 0.5f), new Vector2(-40, -10), new Vector2(460, 460));
             var comp = feed.gameObject.AddComponent<TipFeed>();
-            var template = Text(feed, "TipFeedTemplate", "+$1", 44, TextAlignmentOptions.Right, new Color(0.45f, 1f, 0.45f), new Vector2(1f, 1f), Vector2.zero, new Vector2(360, 50));
+            var template = Text(feed, "TipFeedTemplate", "+$1", 68, TextAlignmentOptions.Right, new Color(0.45f, 1f, 0.45f), new Vector2(1f, 1f), Vector2.zero, new Vector2(460, 76));
             template.fontStyle = FontStyles.Bold;
+            Outline(template);
             Shadow(template);
             template.gameObject.SetActive(false);
             Set(comp, "template", template);
@@ -210,8 +211,9 @@ namespace DeliveryDriver.EditorTools
         {
             var layer = Stretch(hudRoot, "TipPopups");
             var comp = layer.gameObject.AddComponent<TipPopups>();
-            var template = Text(layer, "TipPopupTemplate", "+$1", 54, TextAlignmentOptions.Center, new Color(0.45f, 1f, 0.45f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(320, 80));
+            var template = Text(layer, "TipPopupTemplate", "+$1", 96, TextAlignmentOptions.Center, new Color(0.45f, 1f, 0.45f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(520, 130));
             template.fontStyle = FontStyles.Bold;
+            Outline(template);
             Shadow(template);
             template.gameObject.SetActive(false);
             Set(comp, "template", template);
@@ -224,6 +226,10 @@ namespace DeliveryDriver.EditorTools
             var hud = Stretch(root, "RunHUD");
             var comp = hud.gameObject.AddComponent<RunHUD>();
             var hudRoot = Stretch(hud, "HudRoot");
+
+            // Dark translucent backings (drawn first = behind the text). RunHUD sizes them to the text every frame.
+            var statsBack = Backing(hudRoot, "StatsBacking", new Vector2(1, 1));
+            var orderBack = Backing(hudRoot, "OrderBacking", new Vector2(0.5f, 1));
 
             // Top right: Tips (big), Distance, Score, then power-ups. The pause button sits in the corner.
             var tips = Text(hudRoot, "Tips", "TIPS  0", 46, TextAlignmentOptions.TopRight, Ink, new Vector2(1, 1), new Vector2(-120, -24), new Vector2(520, 60));
@@ -262,6 +268,8 @@ namespace DeliveryDriver.EditorTools
             Set(comp, "distanceText", dist);
             Set(comp, "scoreText", score);
             Set(comp, "orderText", order);
+            Set(comp, "orderBacking", orderBack);
+            Set(comp, "statsBacking", statsBack);
             Set(comp, "powerUpText", power);
             Set(comp, "bannerText", banner);
             Set(comp, "pauseButton", pause);
@@ -393,6 +401,43 @@ namespace DeliveryDriver.EditorTools
             t.textWrappingMode = TextWrappingModes.Normal;
             t.overflowMode = TextOverflowModes.Overflow;
             return t;
+        }
+
+        /// <summary>A black ~50% panel behind HUD text (no raycasts, so it never blocks clicks).</summary>
+        private static RectTransform Backing(Transform parent, string name, Vector2 anchor)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(parent, false);
+            rt.anchorMin = rt.anchorMax = rt.pivot = anchor;
+            rt.sizeDelta = new Vector2(10f, 10f);
+            var img = go.GetComponent<Image>();
+            img.color = new Color(0f, 0f, 0f, 0.55f);
+            img.raycastTarget = false;
+            return rt;
+        }
+
+        /// <summary>
+        /// Thick dark outline for the +$ text: one shared TMP material asset (a copy of the font's default
+        /// material with OUTLINE on), so every pooled label batches and no runtime material instances appear.
+        /// </summary>
+        private static void Outline(TextMeshProUGUI t)
+        {
+            const string path = Root + "/Materials/DM_TipTextOutline.mat";
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (mat == null)
+            {
+                mat = new Material(t.fontSharedMaterial) { name = "DM_TipTextOutline" };
+                AssetDatabase.CreateAsset(mat, path);
+            }
+            mat.shader = t.fontSharedMaterial.shader;
+            mat.CopyPropertiesFromMaterial(t.fontSharedMaterial);
+            mat.EnableKeyword("OUTLINE_ON");
+            mat.SetFloat(ShaderUtilities.ID_OutlineWidth, 0.28f);
+            mat.SetColor(ShaderUtilities.ID_OutlineColor, new Color(0.05f, 0.12f, 0.05f, 1f));
+            mat.SetFloat(ShaderUtilities.ID_FaceDilate, 0.15f);
+            EditorUtility.SetDirty(mat);
+            t.fontSharedMaterial = mat;
         }
 
         private static void Shadow(TextMeshProUGUI t)

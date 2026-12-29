@@ -36,6 +36,16 @@ namespace DeliveryDriver.Track
         [Tooltip("Chance that a package spot holds a DOUBLE: two packages in one spot for one house, each worth more (DeliveryCarrier > Double Multiplier).")]
         [SerializeField, Range(0f, 1f)] private float doubleChance = 0.25f;
 
+        [Header("Collectable Route")]
+        [Tooltip("Lay each chunk's packages along ONE route you can follow and grab them all: lane changes only where " +
+                 "there's room at the current speed, never through a wall, never sideways up onto a platform. " +
+                 "The route carries on from the previous chunk's. Off = random spots.")]
+        [SerializeField] private bool collectableRoute = true;
+        [Tooltip("Road needed per lane change, in seconds at the current speed (x the map's lane-change multiplier, so more on ice).")]
+        [SerializeField, Min(0.05f)] private float laneChangeSeconds = 0.3f;
+        [Tooltip("Never plan a lane change in less road than this (metres).")]
+        [SerializeField, Min(1f)] private float minLaneChangeDistance = 6f;
+
         private class Job
         {
             public Transform packageSlot;
@@ -70,6 +80,20 @@ namespace DeliveryDriver.Track
             }
         }
 
+        /// <summary>
+        /// The house the HUD's "Next house" names: the nearest address of a package you're carrying that
+        /// hasn't been served. Null once it's delivered / missed and nothing else is waiting (read-only).
+        /// </summary>
+        public DeliveryTarget NextHouse => NextHouseJob()?.house;
+
+        private Job NextHouseJob()
+        {
+            Job house = null;
+            foreach (var j in jobs)
+                if (j.collected && j.house != null && !j.house.Served && (house == null || j.house.transform.position.z < house.house.transform.position.z)) house = j;
+            return house;
+        }
+
         /// <summary>One-line hint for the HUD.</summary>
         public string Status
         {
@@ -78,9 +102,7 @@ namespace DeliveryDriver.Track
                 if (player == null) return "-";
                 float pz = player.transform.position.z;
                 var pkg = NextPackage();
-                Job house = null;
-                foreach (var j in jobs)
-                    if (j.collected && j.house != null && !j.house.Served && (house == null || j.house.transform.position.z < house.house.transform.position.z)) house = j;
+                Job house = NextHouseJob();
                 string a = pkg != null ? $"Next {(pkg.count > 1 ? "DOUBLE package" : "package")}: {LaneName(TargetLane ?? 0)} lane, {pkg.package.transform.position.z - pz:0} m" : "No package ahead";
                 string b = house != null ? $"   |   Next house ({(house.house.Side < 0 ? "left" : "right")}{(house.count > 1 ? ", x2" : "")}): {house.house.transform.position.z - pz:0} m" : "";
                 return a + b;
@@ -131,6 +153,8 @@ namespace DeliveryDriver.Track
             foreach (var j in jobs) if (j.collected && carrier != null) carrier.DropPackage(Remaining(j));   // Track re-laid: those addresses are gone.
             jobs.Clear();
             metresLaid = 0f;
+            routeAnchor = null;
+            recentSegs.Clear();
         }
 
         private void Update()
@@ -143,11 +167,13 @@ namespace DeliveryDriver.Track
                 if (!j.collected && j.package.IsCollected)
                 {
                     j.collected = true;
+                    PackagesPickedUp++;
                     Trace($"package picked up (player z {pz:0}), {jobs.Count} order(s) open");
                 }
                 if (!j.collected)
                 {
-                    if (j.package.transform.position.z < pz - 1.5f) Miss(j, "Missed a package");
+                    // Left behind: it just goes away. No banner, no miss, no penalty.
+                    if (j.package.transform.position.z < pz - 1.5f) { PackagesLeftBehind++; Cancel(j); }
                 }
                 else if (j.house != null && !j.house.Served && j.house.ZoneEndZ < pz - 0.5f)
                 {
@@ -165,10 +191,156 @@ namespace DeliveryDriver.Track
             // Address waiting orders first (oldest first), then hand out new packages in this chunk.
             AssignHouses(seg, null);
             metresLaid += seg.Length;
+            recentSegs.Add(seg);
+            if (recentSegs.Count > 3) recentSegs.RemoveAt(0);
             if (metresLaid < firstDeliveryAfter) return;
             int count = UnityEngine.Random.Range(packagesPerChunk.x, packagesPerChunk.y + 1);
+            if (collectableRoute && player != null)
+            {
+                foreach (var slot in PlanRoute(seg, count))
+                    if (jobs.Count >= maxOpenOrders || StartJob(seg, slot) == null) break;
+                return;
+            }
             for (int i = 0; i < count && jobs.Count < maxOpenOrders; i++)
                 if (StartJob(seg) == null) break;
+        }
+
+        // =====================================================================
+        // Collectable route
+        // =====================================================================
+
+        private struct Node { public Transform slot; public int lane; public float z, y; }
+
+        private readonly List<TrackSegment> recentSegs = new List<TrackSegment>();   // Rows the route must respect (this chunk + the last ones).
+        private readonly List<Node> cands = new List<Node>();
+        private Transform routeAnchor;   // Last package spot on the route (null = start anywhere).
+        private int routeLane;
+
+        /// <summary>Packages left behind uncollected this run (no penalty, just a stat for tests).</summary>
+        public int PackagesLeftBehind { get; private set; }
+        /// <summary>Package spots picked up this run (a double counts once).</summary>
+        public int PackagesPickedUp { get; private set; }
+        public bool CollectableRoute { get => collectableRoute; set => collectableRoute = value; }
+
+        /// <summary>
+        /// Longest chain of this chunk's free package spots that one driver can collect in order, starting
+        /// from where the previous chunk's route ended. Thinned evenly to `want` spots (every spot stays on
+        /// the same followable path). Ties prefer fewer lane changes, then random.
+        /// </summary>
+        private List<Transform> PlanRoute(TrackSegment seg, int want)
+        {
+            var result = new List<Transform>();
+            float lw = player.LaneWidth, minZ = player.transform.position.z + minLeadDistance;
+            cands.Clear();
+            foreach (var s in seg.PackageSlots)
+            {
+                if (s == null || s.gameObject.activeSelf) continue;
+                var pkg = s.GetComponentInChildren<PackagePickup>(true);
+                if (pkg == null) continue;
+                Vector3 p = pkg.transform.position;   // The slot itself sits at the chunk origin; the package is offset inside it.
+                if (p.z < minZ) continue;
+                cands.Add(new Node { slot = pkg.transform, lane = Mathf.Clamp(Mathf.RoundToInt(p.x / lw), -1, 1), z = p.z, y = p.y });
+            }
+            if (cands.Count == 0) return result;
+            cands.Sort((a, b) => a.z.CompareTo(b.z));
+
+            float speed = Mathf.Max(player.ForwardSpeed, player.BaseSpeed);
+            float changeDist = Mathf.Max(minLaneChangeDistance, speed * laneChangeSeconds * player.Modifiers.laneChangeTimeMultiplier);
+
+            bool anchored = routeAnchor != null && routeAnchor.gameObject.activeInHierarchy && seg.StartZ - routeAnchor.position.z < 80f;
+            var start = anchored ? new Node { lane = routeLane, z = routeAnchor.position.z, y = routeAnchor.position.y } : default;
+
+            int n = cands.Count;
+            var score = new int[n];
+            var changes = new int[n];
+            var prev = new int[n];
+            for (int i = 0; i < n; i++)
+            {
+                score[i] = 0; prev[i] = -1;
+                if (!anchored) { score[i] = 1; changes[i] = 0; }
+                else if (Reachable(start, cands[i], changeDist)) { score[i] = 1; changes[i] = Mathf.Abs(cands[i].lane - start.lane); }
+                for (int j = 0; j < i; j++)
+                {
+                    if (score[j] == 0 || !Reachable(cands[j], cands[i], changeDist)) continue;
+                    int s = score[j] + 1, c = changes[j] + Mathf.Abs(cands[i].lane - cands[j].lane);
+                    if (s > score[i] || (s == score[i] && (c < changes[i] || (c == changes[i] && UnityEngine.Random.value < 0.5f))))
+                    { score[i] = s; changes[i] = c; prev[i] = j; }
+                }
+            }
+            int end = -1;
+            for (int i = 0; i < n; i++)
+                if (score[i] > 0 && (end < 0 || score[i] > score[end] || (score[i] == score[end] && changes[i] < changes[end]))) end = i;
+            if (end < 0) return result;
+
+            var chain = new List<int>();
+            for (int k = end; k >= 0; k = prev[k]) chain.Add(k);
+            chain.Reverse();
+            routeAnchor = cands[end].slot;   // The next chunk's route starts from here.
+            routeLane = cands[end].lane;
+
+            int take = Mathf.Min(want, chain.Count);
+            for (int k = 0; k < take; k++)
+            {
+                int idx = take == 1 ? chain.Count - 1 : Mathf.RoundToInt(k * (chain.Count - 1) / (float)(take - 1));
+                var slot = cands[chain[idx]].slot.parent;   // Node.slot is the package; its parent is the spawn slot.
+                if (!result.Contains(slot)) result.Add(slot);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// Can a driver at a (lane, z) reach b, collecting both? Somewhere between them there must be a stretch
+        /// of `changeDist` per lane where every crossed lane is fully open; before it a's lane, and after it b's
+        /// lane, must never be a wall (jump / slide / punch rows are fine). No sideways step up onto a platform.
+        /// </summary>
+        private bool Reachable(Node a, Node b, float changeDist)
+        {
+            float dz = b.z - a.z;
+            if (dz < 1.5f) return false;
+            int dl = Mathf.Abs(b.lane - a.lane);
+            if (dl == 0) return LaneClearOf(a.lane, a.lane, a.z, b.z, wallOnly: true);
+            if (b.y - a.y > 0.6f) return false;
+            float need = dl * changeDist;
+            if (dz < need) return false;
+            int lo = Mathf.Min(a.lane, b.lane), hi = Mathf.Max(a.lane, b.lane);
+
+            // Try switching right away, or right after each row that ends between them.
+            if (TrySwitch(a, b, a.z, need, lo, hi)) return true;
+            foreach (var seg in recentSegs)
+            {
+                if (seg == null || !seg.gameObject.activeInHierarchy) continue;
+                foreach (var r in seg.GetRows(player.LaneWidth, spawner.RowMergeGap))
+                {
+                    float s = seg.RowBackZ(r) + 0.3f;
+                    if (s > a.z && s + need <= b.z && TrySwitch(a, b, s, need, lo, hi)) return true;
+                }
+            }
+            return false;
+        }
+
+        private bool TrySwitch(Node a, Node b, float s, float need, int lo, int hi) =>
+            LaneClearOf(a.lane, a.lane, a.z, s, wallOnly: true)
+            && LaneClearOf(lo, hi, s, s + need, wallOnly: false)
+            && LaneClearOf(b.lane, b.lane, s + need, b.z, wallOnly: true);
+
+        /// <summary>Lanes lo..hi between z0 and z1: no walls (wallOnly) or completely open (no rows at all).</summary>
+        private bool LaneClearOf(int lo, int hi, float z0, float z1, bool wallOnly)
+        {
+            if (z1 <= z0) return true;
+            foreach (var seg in recentSegs)
+            {
+                if (seg == null || !seg.gameObject.activeInHierarchy) continue;
+                foreach (var r in seg.GetRows(player.LaneWidth, spawner.RowMergeGap))
+                {
+                    if (seg.RowBackZ(r) <= z0 || seg.RowFrontZ(r) >= z1) continue;
+                    for (int l = lo; l <= hi; l++)
+                    {
+                        var c = r.lanes[l + 1];
+                        if (wallOnly ? c == LaneClear.Dodge : c != LaneClear.Open) return false;
+                    }
+                }
+            }
+            return true;
         }
 
         /// <summary>Dev/testing: start one extra order in the nearest chunk ahead with a free package spot.</summary>
@@ -184,10 +356,10 @@ namespace DeliveryDriver.Track
             return job != null;
         }
 
-        private Job StartJob(TrackSegment seg)
+        private Job StartJob(TrackSegment seg, Transform chosen = null)
         {
             if (player == null || seg.StartZ < player.transform.position.z + minLeadDistance) return null;
-            Transform slot = PickFree(seg.PackageSlots);
+            Transform slot = chosen != null ? chosen : PickFree(seg.PackageSlots);
             if (slot == null) return null;
             var package = slot.GetComponentInChildren<PackagePickup>(true);
             if (package == null) return null;
@@ -248,6 +420,8 @@ namespace DeliveryDriver.Track
         private void OnRecycled(TrackSegment seg)
         {
             float pz = player != null ? player.transform.position.z : 0f;
+            if (routeAnchor != null && routeAnchor.IsChildOf(seg.transform)) routeAnchor = null;
+            recentSegs.Remove(seg);
             for (int i = jobs.Count - 1; i >= 0; i--)
             {
                 Job j = jobs[i];

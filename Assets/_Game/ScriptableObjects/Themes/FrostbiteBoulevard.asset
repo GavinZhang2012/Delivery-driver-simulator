@@ -16,11 +16,11 @@ MonoBehaviour:
   displayName: Frostbite Boulevard
   subtitle: Perma-Waxed
   mechanicName: Slippery Momentum
-  mechanicDescription: Lane changes are slower and slide past the lane before settling. Steer early.
+  mechanicDescription: 'You''re on a snowboard the whole way: slippery steering, and the white kickers launch you over ice walls and onto truck roofs.'
   unlockedByDefault: 0
   unlockCost: 500
   movement:
-    abilities: 0
+    abilities: 2
     laneChangeTimeMultiplier: 1.9
     overrideLaneDamping: 1
     laneDamping: 0.5
@@ -28,8 +28,45 @@ MonoBehaviour:
     airtimeMultiplier: 1
     fallGravityMultiplier: 1
     maxFallSpeedMultiplier: 1
+  music: {fileID: 0}
+  chunkPool:
+  - {fileID: 6613169703606244768, guid: e4790fbf0780764478503d7b923e4c2f, type: 3}
+  - {fileID: 3341506864890318432, guid: 4a7e532c50a4bd74c8c85d558b80f457, type: 3}
+  - {fileID: 5924177846853139429, guid: d53661decf2e3f946a6050a2631dccfd, type: 3}
+  - {fileID: 8264403067959978534, guid: 1ae192a3de335c441add0502a4d37c90, type: 3}
+  - {fileID: 2725364773873297933, guid: 34152081a4a0d574291ea05d9062e8d7, type: 3}
+  - {fileID: 6586252188183685185, guid: 9e75ab8d434a535499ae3729df1c39a1, type: 3}
+  - {fileID: 8673122617850668951, guid: e05dbf0f53001d94f8bf0b5230f6e219, type: 3}
+  - {fileID: 1070043149945710911, guid: d3be9b46429099840b4eba8d28eb353c, type: 3}
+  - {fileID: 8125597756933611973, guid: 6feab66342f16f349bf2f47b682f9b1d, type: 3}
+  - {fileID: 5215369790076785799, guid: e2239b9868fab694bab7b8fc0e310bfe, type: 3}
+  - {fileID: 8611915924112838197, guid: d47c7850520b65d47ab5dd1e801de7d9, type: 3}
+  - {fileID: 2967251671232997450, guid: f02807ed588fa8b438d5fb800e475650, type: 3}
+  - {fileID: 108370046689061753, guid: e7bcc2ded29ffba4abdc7883117330d0, type: 3}
+  - {fileID: 4973464820140315426, guid: e05b40c556993b948a193142282dfd89, type: 3}
+  - {fileID: 4637703166456986862, guid: e45657bbc362fdc46a245e85a0d39d1b, type: 3}
+  - {fileID: 8013627642449933533, guid: 2615e3ff609b79047bfc5ef1d485fac9, type: 3}
+  - {fileID: 993907057490875828, guid: b6ae070dfe1fef045ad61ce607382798, type: 3}
+  - {fileID: 2657527175599907241, guid: 51d4617ea5a52f24195a44488b67ba14, type: 3}
+  - {fileID: 6411561871479800273, guid: 4a536bb798c63004585805bae2d6657c, type: 3}
+  - {fileID: 6923110286371846576, guid: 686ad1a8e128a2144bdb8aaeac4115f4, type: 3}
+  - {fileID: 4468269087963838185, guid: c354ec4458702c048940c120fb9556a7, type: 3}
+  - {fileID: 4251299500325374136, guid: 0f8602c0b9bb2d841a371ba894204a14, type: 3}
+  - {fileID: 887644989697147391, guid: 34874c4764d904f4f95c391fb70e01b3, type: 3}
+  - {fileID: 5098775249446083936, guid: 4ed676a1d0cad214fae103ab57853e41, type: 3}
+  introChunks:
+  - {fileID: 1815602634123055278, guid: f554ad50b849caf4d9bd7fb2bffb569a, type: 3}
+  - {fileID: 2191872348113446364, guid: 610810f96fd47b943a4cee1b8e5ca4f5, type: 3}
+  minReactionTime: 0
+  postActionRecoveryTime: 0
+  speedRampRate: 0
+  maxForwardSpeed: 0
+  minReactionTimeFloor: 0
+  obstacleDensityRamp: 0
   groundColor: {r: 0.78, g: 0.9, b: 0.97, a: 1}
   laneLineColor: {r: 0.35, g: 0.6, b: 0.85, a: 1}
   skyColor: {r: 0.82, g: 0.9, b: 0.97, a: 1}
+  fogMatchesSky: 1
   fogColor: {r: 0.9, g: 0.95, b: 1, a: 1}
-  fogDensity: 0.012
+  fogDensity: 0.015
+  fogVersion: 1

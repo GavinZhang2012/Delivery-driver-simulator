@@ -25,6 +25,8 @@ namespace DeliveryDriver.Core
         [Header("Look")]
         [Tooltip("Dev Map colour guide: road stays neutral grey on every map. Untick to use each map's own colours.")]
         [SerializeField] private bool neutralRoad = true;
+        [Tooltip("Fog density for the plain Dev Map profile (no map). Maps use their TrackTheme's Fog Density.")]
+        [SerializeField, Range(0f, 0.05f)] private float devFogDensity = 0.014f;
 
         public PlayerController Player => player;
         public SegmentSpawner Spawner => spawner;
@@ -46,6 +48,7 @@ namespace DeliveryDriver.Core
         {
             player.Crashed += OnCrashed;
             ApplyTheme(startThemeIndex);
+            spawner.Rebuild();   // Lay the run with this map's pool and intro (the spawner may have laid a track before the map was set).
         }
 
         private void OnDestroy()
@@ -61,7 +64,7 @@ namespace DeliveryDriver.Core
         /// <summary>Lays a Choice Tunnel just ahead. False if the spawner has no tunnel prefab.</summary>
         public bool SpawnChoiceTunnelNow() => spawner != null && spawner.SpawnChoiceTunnelNow(Mathf.Max(25f, player.ForwardSpeed * 1.2f));
 
-        /// <summary>Plain Dev Map: base moveset with no map rules, neutral grey road, no fog.</summary>
+        /// <summary>Plain Dev Map: base moveset with no map rules, neutral grey road, sky-coloured fog.</summary>
         public void ApplyDevProfile()
         {
             ThemeIndex = -1;
@@ -69,9 +72,10 @@ namespace DeliveryDriver.Core
             spawner.SetTheme(MovementModifiers.Identity, Grey(0.5f));
             spawner.SetSpacingOverrides(0f, 0f);
             spawner.SetChunkPool(null);   // Dev Map: every chunk.
+            spawner.SetIntroChunks(null);
             if (Ramp != null) Ramp.SetTheme(null);
             if (viewCamera != null) viewCamera.backgroundColor = DevSky;
-            RenderSettings.fog = false;
+            ApplyFog();
         }
 
         private void Update()
@@ -101,13 +105,30 @@ namespace DeliveryDriver.Core
             spawner.SetTheme(t.movement, road);
             spawner.SetSpacingOverrides(t.minReactionTime, t.postActionRecoveryTime);
             spawner.SetChunkPool(t.chunkPool);   // This map's own chunks from here on (track already laid stays).
+            spawner.SetIntroChunks(t.introChunks);   // ...opening with its showcase chunk(s).
             if (Ramp != null) Ramp.SetTheme(t);
             if (viewCamera != null) viewCamera.backgroundColor = t.skyColor;
-            RenderSettings.fog = t.fogDensity > 0f;
-            RenderSettings.fogMode = FogMode.Exponential;
-            RenderSettings.fogColor = t.fogColor;
-            RenderSettings.fogDensity = t.fogDensity;
+            ApplyFog();
         }
+
+        /// <summary>
+        /// Distance fog for the current map: ExponentialSquared, coloured like the sky so the far street
+        /// melts into the horizon. Runs on every map switch (Choice Tunnel, 1/2/3) and every frame after,
+        /// so dragging a TrackTheme's Fog Density slider in Play Mode shows immediately. Visual only.
+        /// </summary>
+        private void ApplyFog()
+        {
+            TrackTheme t = ThemeIndex >= 0 && themes != null && ThemeIndex < themes.Length ? themes[ThemeIndex] : null;
+            float density = t != null ? t.fogDensity : devFogDensity;
+            Color colour = t != null ? t.FogColor : DevSky;
+            bool on = density > 0f;
+            if (RenderSettings.fog != on) RenderSettings.fog = on;
+            if (RenderSettings.fogMode != FogMode.ExponentialSquared) RenderSettings.fogMode = FogMode.ExponentialSquared;
+            if (RenderSettings.fogColor != colour) RenderSettings.fogColor = colour;
+            if (!Mathf.Approximately(RenderSettings.fogDensity, density)) RenderSettings.fogDensity = density;
+        }
+
+        private void LateUpdate() => ApplyFog();
 
         private static Color Grey(float v) => new Color(v, v, v);
 

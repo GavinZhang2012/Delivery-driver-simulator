@@ -16,11 +16,11 @@ MonoBehaviour:
   displayName: Zero-G Strip Mall
   subtitle: Orbit & Overcharge
   mechanicName: High-Float Leap
-  mechanicDescription: About twice the jump height, long hang time, slow descent.
+  mechanicDescription: 'Rocket strapped on the whole way: really fast, floaty jumps, and the white pads launch you over force fields.'
   unlockedByDefault: 0
   unlockCost: 1000
   movement:
-    abilities: 0
+    abilities: 4
     laneChangeTimeMultiplier: 1
     overrideLaneDamping: 0
     laneDamping: 1
@@ -28,8 +28,33 @@ MonoBehaviour:
     airtimeMultiplier: 1.7
     fallGravityMultiplier: 0.45
     maxFallSpeedMultiplier: 0.5
+  music: {fileID: 0}
+  chunkPool:
+  - {fileID: 1902753840348502598, guid: 1dd05f6e272e4564ea40bed869b416bb, type: 3}
+  - {fileID: 5379303386088567374, guid: d074b2d084e875341ba182a93deb6769, type: 3}
+  - {fileID: 673745556017369997, guid: ee0c53a452f008448a6b9600fcb8312d, type: 3}
+  - {fileID: 271412342745452561, guid: f220a461b6676a847a99665193124b62, type: 3}
+  - {fileID: 883553317078035947, guid: 42c523fc79a091d438d16b7c72b641d3, type: 3}
+  - {fileID: 4048566727888606653, guid: 7d9e4e9547094974d9b75ad343eb8a40, type: 3}
+  - {fileID: 2833968090849674901, guid: c37796548b6533241891df6c8aec363c, type: 3}
+  - {fileID: 5978684607519552753, guid: 755ea04a1f3e9fa4db7c26e00039e855, type: 3}
+  - {fileID: 3607519818838753693, guid: b3725261f37e5c548871b14749f5dc60, type: 3}
+  - {fileID: 5623287161129578699, guid: ef7035ceea793b24da47f796c90b9f11, type: 3}
+  - {fileID: 4379278105683355705, guid: c80dc47e8608c65409922c2dc2bfd727, type: 3}
+  - {fileID: 1872872364824052465, guid: eff1c2bcc93dc6f42a7ada087cac3a00, type: 3}
+  introChunks:
+  - {fileID: 5441123494749432389, guid: 0c40f70e13af43941bce5e62940f9d2a, type: 3}
+  - {fileID: 865508399079378803, guid: e1be3186f4a0f724c918fb503c5a1117, type: 3}
+  minReactionTime: 0
+  postActionRecoveryTime: 0
+  speedRampRate: 0
+  maxForwardSpeed: 24
+  minReactionTimeFloor: 0
+  obstacleDensityRamp: 0
   groundColor: {r: 0.35, g: 0.3, b: 0.45, a: 1}
   laneLineColor: {r: 0.4, g: 1, b: 0.9, a: 1}
   skyColor: {r: 0.04, g: 0.03, b: 0.1, a: 1}
+  fogMatchesSky: 1
   fogColor: {r: 0.08, g: 0.05, b: 0.18, a: 1}
-  fogDensity: 0.004
+  fogDensity: 0.012
+  fogVersion: 1

@@ -21,11 +21,11 @@ namespace DeliveryDriver.UI
         [SerializeField] private Camera viewCamera;
 
         [Header("Popup")]
-        [SerializeField, Min(0.1f)] private float popupDuration = 1.1f;
+        [SerializeField, Min(0.1f)] private float popupDuration = 1.7f;
         [Tooltip("Screen pixels (at 1080p) the popup drifts up over its life.")]
-        [SerializeField, Min(0f)] private float riseDistance = 140f;
-        [Tooltip("Pop-in scale at spawn, easing to 1.")]
-        [SerializeField, Min(1f)] private float popScale = 1.5f;
+        [SerializeField, Min(0f)] private float riseDistance = 190f;
+        [Tooltip("Pop-in scale at spawn, overshooting then settling to 1.")]
+        [SerializeField, Min(1f)] private float popScale = 2.2f;
         [SerializeField] private Color tipColor = new Color(0.45f, 1f, 0.45f);
         [SerializeField] private Color doubleColor = new Color(1f, 0.85f, 0.2f);
         [SerializeField, Min(1)] private int poolSize = 8;
@@ -103,10 +103,12 @@ namespace DeliveryDriver.UI
                     RectTransformUtility.ScreenPointToLocalPointInRectangle(rect, sp, null, out Vector2 local);
                     float ease = 1f - (1f - u) * (1f - u);
                     p.text.rectTransform.anchoredPosition = local + Vector2.up * (riseDistance * ease);
-                    float pop = Mathf.Lerp(popScale, 1f, Mathf.Clamp01(u * 5f));
+                    // Punch in big, settle with a small bounce.
+                    float k = Mathf.Clamp01(p.age / 0.28f);
+                    float pop = Mathf.Lerp(popScale, 1f, k) + Mathf.Sin(k * Mathf.PI) * 0.15f;
                     p.text.rectTransform.localScale = Vector3.one * pop;
                     var c = p.text.color;
-                    c.a = u < 0.6f ? 1f : 1f - (u - 0.6f) / 0.4f;
+                    c.a = u < 0.7f ? 1f : 1f - (u - 0.7f) / 0.3f;
                     p.text.color = c;
                 }
                 live[i] = p;

@@ -32,15 +32,34 @@ namespace DeliveryDriver.UI
         private void OnShieldPopped() { bannerText = "POP!  Bubble Wrap saved you"; bannerTime = Time.time; }
 
         [Header("Visibility")]
-        [Tooltip("Show the stats box. F1 toggles it at runtime. Release builds start with it hidden.")]
+        [Tooltip("Show the stats box in the Editor. F1 toggles it at runtime. Builds (dev and release) always start with it hidden.")]
         [SerializeField] private bool showStats = true;
+
+        /// <summary>Where the stats box is drawn, in screen pixels from the top-left (the RunHUD keeps clear of it).</summary>
+        public static readonly Rect StatsRect = new Rect(10, 10, 430, 172);
+
+        /// <summary>F1 state (tests can switch it).</summary>
+        public bool ShowStats { get => showStats; set => showStats = value; }
+
+        /// <summary>The stats box is on screen right now.</summary>
+        public bool StatsShowing
+        {
+            get
+            {
+                if (!showStats || run == null || !enabled) return false;
+                if (!flowChecked) { flow = GetComponent<GameFlow>(); flowChecked = true; }
+                return flow == null || (flow.Current != GameFlow.State.Title && flow.Current != GameFlow.State.GameOver);
+            }
+        }
 
         private GameFlow flow;
         private bool flowChecked;
 
         private void Start()
         {
-            if (!Debug.isDebugBuild) showStats = false;
+#if !UNITY_EDITOR
+            showStats = false;   // Players never see the dev box unless they press F1.
+#endif
         }
 
         private void Update()
@@ -70,9 +89,9 @@ namespace DeliveryDriver.UI
         {
             if (abilities == null) abilities = p.GetComponent<DeliveryDriver.Player.MapAbilities>();
             if (abilities == null) return "punch";
-            string name = abilities.AbilityName.ToLowerInvariant();
-            bool on = abilities.OnSnowboard || abilities.RocketOn;
-            return name.Length == 0 ? "-" : on ? $"{name} (ON)" : name;
+            if (abilities.OnSnowboard) return "-  (snowboard on: ride the kickers)";
+            if (abilities.RocketOn) return "-  (rocket on: ride the pads)";
+            return abilities.AbilityName == "Punch" ? "punch" : "-";
         }
 
         private void DrawStats()
@@ -94,8 +113,8 @@ namespace DeliveryDriver.UI
                 $"Chunk     {(seg != null ? $"{seg.name} [{seg.Difficulty}]" : "-")}\n" +
                 (carrier != null ? $"Carrying  {carrier.carriedPackages}   delivered {carrier.deliveriesMade}, missed {carrier.missedDeliveries}\n" : "") +
                 $"A/D lanes  Space jump  S slide  E {AbilityLabel(p)}\n1/2/3 map   R restart   Esc/P pause   F1 hide";
-            GUI.Box(new Rect(10, 10, 430, 172), GUIContent.none);
-            GUI.Label(new Rect(18, 14, 416, 166), text, style);
+            GUI.Box(StatsRect, GUIContent.none);
+            GUI.Label(new Rect(StatsRect.x + 8, StatsRect.y + 4, StatsRect.width - 14, StatsRect.height - 6), text, style);
         }
 
         /// <summary>The original all-in-one OnGUI HUD, used when the scene has no GameFlow.</summary>
@@ -126,8 +145,6 @@ namespace DeliveryDriver.UI
             if (director != null && !p.IsCrashed)
             {
                 GUI.Label(new Rect(0, 12, Screen.width, 34), director.Status, order);
-                if (Time.time - director.LastMissTime < 1.8f)
-                    GUI.Label(new Rect(0, 50, Screen.width, 80), $"MISSED DELIVERY\n<size=20>{director.LastMissReason}</size>", missed);
             }
             // Power-ups: names + time left under the stats box, and a yellow banner on pickup.
             if (powerUps == null && (powerUps = p.GetComponent<DeliveryDriver.Player.PowerUpManager>()) != null)

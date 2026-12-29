@@ -33,7 +33,7 @@ namespace DeliveryDriver.EditorTools
         public const string ScenePath = Root + "/Scenes/DevMap.unity";
 
         /// <summary>Bump when the generated content changes; the editor then regenerates it once (DevMapAutoOpen).</summary>
-        public const int Version = 17;   // 17 = AudioManager. 16 =map abilities on E (snowboard, rocket) + cars + kickers. 15 =per-map chunk pools + 8 map-specific chunks (30 total). 14 =no lilac porch bands on the road + "+$N" side feed. 13 =slower speed ramp (0.3 m/s per 100 m, cap at ~6 km). 12 =~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
+        public const int Version = 22;   // 22 = golden-hour sun, Global Volume (ACES, contrast, bloom), LightingRig. 21 =gear always on, kicker walls/roofs, map intro chunks, fog, sun bias. 20 =narrow Frostbite kickers (+6 chunks), bolder +$. 19 =obstacle archetype colours, sidewalks, next-house beacon, rocket = speed only. 18 =HUD backings, packages on a collectable route, no miss banner. 17 =AudioManager. 16 =map abilities on E (snowboard, rocket) + cars + kickers. 15 =per-map chunk pools + 8 map-specific chunks (30 total). 14 =no lilac porch bands on the road + "+$N" side feed. 13 =slower speed ramp (0.3 m/s per 100 m, cap at ~6 km). 12 =~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
         public const string VersionFile = "ProjectSettings/DeliveryDriver_DevMapVersion.txt";
 
         public static bool IsUpToDate =>
@@ -95,16 +95,33 @@ namespace DeliveryDriver.EditorTools
             var tunnel = BuildChoiceTunnel(themes);
 
             // ---- Light
+            // Golden hour: a low warm sun (18 deg up) coming from behind-right, so eaves and obstacles throw long
+            // shadows diagonally across the 3 lanes.
             var sun = new GameObject("Sun").AddComponent<Light>();
             sun.type = LightType.Directional;
-            sun.intensity = 1.3f;
+            sun.color = new Color(1f, 0.79f, 0.56f);   // warm late-afternoon light
+            sun.intensity = 1.9f;                       // a low sun hits the road at a glancing angle: a bit stronger
             sun.shadows = LightShadows.Soft;
-            sun.transform.rotation = Quaternion.Euler(48f, -35f, 0f);
+            sun.shadowStrength = 0.85f;
+            sun.transform.rotation = Quaternion.Euler(18f, -58f, 0f);
+            // Shadow acne (thin stripes under the eaves): this light's own bias instead of the URP asset's 1 / 1.
+            // URP bias is in shadow-map texels (not the Built-in 0.05 / 0.4 units), so "slightly more" = 1.25 depth, 1.6 normal.
+            var sunData = sun.GetUniversalAdditionalLightData();
+            sunData.usePipelineSettings = false;
+            sun.shadowBias = SunDepthBias;
+            sun.shadowNormalBias = SunNormalBias;
+            EnableSoftShadows();   // The URP asset had soft shadows OFF, so "Soft" on the light was silently hard.
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.8f, 0.8f, 0.8f);
-            RenderSettings.ambientEquatorColor = new Color(0.55f, 0.55f, 0.55f);
-            RenderSettings.ambientGroundColor = new Color(0.3f, 0.3f, 0.3f);
+            RenderSettings.ambientSkyColor = new Color(0.62f, 0.68f, 0.8f);      // cool sky fill in the shadows...
+            RenderSettings.ambientEquatorColor = new Color(0.6f, 0.52f, 0.46f);  // ...warm bounce from the horizon
+            RenderSettings.ambientGroundColor = new Color(0.28f, 0.25f, 0.23f);
             RenderSettings.skybox = null;
+            // Fog saved ON in the scene (DevRunManager recolours it per map at runtime). Saving it on also keeps
+            // the build from stripping URP's fog shader variants.
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = themes[0].FogColor;
+            RenderSettings.fogDensity = themes[0].fogDensity;
 
             // ---- Player, camera, track, run
             var player = BuildPlayer(themes[0]);
@@ -118,6 +135,22 @@ namespace DeliveryDriver.EditorTools
             camGo.transform.position = new Vector3(0f, 3.6f, -7.2f);
             Set(camGo.AddComponent<ChaseCamera>(), "player", player);
             Set(camGo.AddComponent<CameraJuice>(), "player", player);   // Speed FOV, Espresso punch, shake.
+            cam.allowHDR = true;
+            cam.GetUniversalAdditionalCameraData().renderPostProcessing = true;
+
+            // ---- Global post-processing volume + one place to tweak the look (LightingRig)
+            var profile = GoldenHourProfile();
+            var volumeGo = new GameObject("Global Volume");
+            var volume = volumeGo.AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.priority = 0f;
+            volume.sharedProfile = profile;
+            var rig = new GameObject("Lighting Rig").AddComponent<LightingRig>();
+            rig.sun = sun;
+            rig.globalVolume = volume;
+            rig.profile = profile;
+            sun.transform.SetParent(rig.transform, true);
+            volumeGo.transform.SetParent(rig.transform, false);
 
             var track = new GameObject("Track (SegmentSpawner)");
             var spawner = track.AddComponent<SegmentSpawner>();
@@ -125,12 +158,26 @@ namespace DeliveryDriver.EditorTools
             Set(spawner, "viewCamera", camGo.transform);
             SetArray(spawner, "segmentPrefabs", chunks.ToArray());
             Set(spawner, "startSegment", chunks[0]);
+            Set(spawner, "startSegmentCount", 2);   // Behind + under the player; the map's intro chunk comes straight after.
             Set(spawner, "choiceTunnelPrefab", tunnel);
             var director = track.AddComponent<DeliveryDirector>();
             Set(director, "spawner", spawner);
             Set(director, "player", player);
             Set(director, "carrier", player.GetComponent<DeliveryCarrier>());
             Set(track.AddComponent<MysteryParcelDirector>(), "spawner", spawner);
+
+            // Next-house beacon: one pulsing gold beam + ring that hops to the next address (visual only, no colliders).
+            var beaconRoot = new GameObject("NextHouseBeacon");
+            var beaconVisual = new GameObject("Visual").transform;
+            beaconVisual.SetParent(beaconRoot.transform, false);
+            var beam = Prim(PrimitiveType.Cylinder, "Beam", beaconVisual, new Vector3(0f, 4.5f, 0f), new Vector3(0.3f, 4.5f, 0.3f), "Beacon");   // 9 m tall.
+            var ring = Prim(PrimitiveType.Cylinder, "Ring", beaconVisual, new Vector3(0f, 0.08f, 0f), new Vector3(1.8f, 0.04f, 1.8f), "Beacon");
+            foreach (var r in new[] { beam, ring }) r.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            var beacon = beaconRoot.AddComponent<NextHouseBeacon>();
+            Set(beacon, "director", director);
+            Set(beacon, "visual", beaconVisual);
+            Set(beacon, "beam", beam.transform);
+            Set(beacon, "ring", ring.transform);
 
             var run = new GameObject("DevRun");
             var manager = run.AddComponent<DevRunManager>();
@@ -150,7 +197,7 @@ namespace DeliveryDriver.EditorTools
             // It's a prefab made ONCE and never rebuilt, so clips you assign survive Dev Map regenerations.
             const string audioPrefabPath = "Assets/_Game/Prefabs/AudioManager.prefab";
             var audioPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(audioPrefabPath);
-            if (audioPrefab == null)
+            if (audioPrefab == null || audioPrefab.GetComponent<AudioManager>() == null)   // Missing, or its script reference broke.
             {
                 Directory.CreateDirectory("Assets/_Game/Prefabs");
                 var audio = new GameObject("AudioManager");
@@ -361,6 +408,13 @@ namespace DeliveryDriver.EditorTools
                     Box("LaneLine", Geometry, new Vector3(x, 0.01f, ChunkLength * 0.5f), new Vector3(0.08f, 0.02f, ChunkLength - 1.5f), "LaneLine", 0, collider: false);
                 foreach (float x in new[] { -RoadWidth * 0.5f + 0.3f, RoadWidth * 0.5f - 0.3f })
                     Box("Curb", Geometry, new Vector3(x, 0.12f, ChunkLength * 0.5f), new Vector3(0.6f, 0.25f, ChunkLength), "Curb", groundLayer);
+                // Sidewalk: from the road edge to past the back of the houses (x 5.25..13), so no sky shows
+                // between the curb and the house foundations. Visual only (no collider: lanes, ground checks
+                // and houses are untouched). Top flush with the road; chunk-length, so chunks join seamlessly.
+                const float sidewalkOuter = 13f;
+                float sw = sidewalkOuter - RoadWidth * 0.5f;
+                foreach (int side in new[] { -1, 1 })
+                    Box("Sidewalk", Geometry, new Vector3(side * (RoadWidth * 0.5f + sw * 0.5f), -0.5f, ChunkLength * 0.5f), new Vector3(sw, 1f, ChunkLength), "Sidewalk", 0, collider: false);
             }
 
             private Transform Child(string n)
@@ -769,6 +823,67 @@ namespace DeliveryDriver.EditorTools
         // Themes (created once; edit the assets freely afterwards)
         // =====================================================================
 
+        /// <summary>Sun shadow bias (URP units: shadow-map texels). Raise a little more if eave stripes remain.</summary>
+        public const float SunDepthBias = 1.25f, SunNormalBias = 1.6f;
+
+        /// <summary>
+        /// Settings/DM_GoldenHour.asset: ACES tonemapping, +12 contrast / +5 saturation, subtle bloom (threshold 1.1,
+        /// intensity 0.25: only HDR-bright things like the beacon glow). Created with those values once; later builds
+        /// only add a missing override, so your Inspector tweaks are kept.
+        /// </summary>
+        private static VolumeProfile GoldenHourProfile()
+        {
+            const string path = Root + "/Settings/DM_GoldenHour.asset";
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
+            if (profile == null)
+            {
+                profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                AssetDatabase.CreateAsset(profile, path);
+            }
+            if (!profile.Has<Tonemapping>())
+            {
+                var tm = profile.Add<Tonemapping>(true);
+                tm.mode.Override(TonemappingMode.ACES);
+                AssetDatabase.AddObjectToAsset(tm, profile);
+            }
+            if (!profile.Has<ColorAdjustments>())
+            {
+                var ca = profile.Add<ColorAdjustments>(true);
+                ca.contrast.Override(12f);
+                ca.saturation.Override(5f);
+                AssetDatabase.AddObjectToAsset(ca, profile);
+            }
+            if (!profile.Has<Bloom>())
+            {
+                var bloom = profile.Add<Bloom>(true);
+                bloom.threshold.Override(1.1f);
+                bloom.intensity.Override(0.25f);
+                AssetDatabase.AddObjectToAsset(bloom, profile);
+            }
+            foreach (var c in profile.components) c.hideFlags = HideFlags.HideInInspector | HideFlags.HideInHierarchy;
+            EditorUtility.SetDirty(profile);
+            AssetDatabase.SaveAssets();
+
+            // ACES looks best graded in HDR (the URP asset was on LDR grading).
+            if (GraphicsSettings.defaultRenderPipeline is UniversalRenderPipelineAsset rp)
+            {
+                var so = new SerializedObject(rp);
+                var p = so.FindProperty("m_ColorGradingMode");
+                if (p != null && p.intValue != (int)ColorGradingMode.HighDynamicRange) { p.intValue = (int)ColorGradingMode.HighDynamicRange; so.ApplyModifiedPropertiesWithoutUndo(); EditorUtility.SetDirty(rp); }
+            }
+            return profile;
+        }
+
+        /// <summary>Turns on Soft Shadows in the project's URP asset (the light's "Soft" setting needs it).</summary>
+        private static void EnableSoftShadows()
+        {
+            var rp = GraphicsSettings.defaultRenderPipeline as UniversalRenderPipelineAsset;
+            if (rp == null) return;
+            var so = new SerializedObject(rp);
+            var p = so.FindProperty("m_SoftShadowsSupported");
+            if (p != null && !p.boolValue) { p.boolValue = true; so.ApplyModifiedPropertiesWithoutUndo(); EditorUtility.SetDirty(rp); }
+        }
+
         private static TrackTheme[] BuildThemes()
         {
             Theme("MainStreet", t =>
@@ -802,13 +917,24 @@ namespace DeliveryDriver.EditorTools
                 t.groundColor = new Color(0.35f, 0.3f, 0.45f); t.skyColor = new Color(0.04f, 0.03f, 0.1f);
                 t.fogColor = new Color(0.08f, 0.05f, 0.18f); t.fogDensity = 0.004f;
             });
-            AssetDatabase.SaveAssets();
-            return new[]
+            var list = new[]
             {
                 AssetDatabase.LoadAssetAtPath<TrackTheme>($"{ThemeFolder}/MainStreet.asset"),
                 AssetDatabase.LoadAssetAtPath<TrackTheme>($"{ThemeFolder}/FrostbiteBoulevard.asset"),
                 AssetDatabase.LoadAssetAtPath<TrackTheme>($"{ThemeFolder}/ZeroGStripMall.asset"),
             };
+            // One-time move to sky-matched ExponentialSquared fog (fogVersion 1). Your later Inspector tweaks are kept.
+            float[] fog = { 0.012f, 0.015f, 0.012f };
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (list[i] == null || list[i].fogVersion >= 1) continue;
+                list[i].fogMatchesSky = true;
+                list[i].fogDensity = fog[i];
+                list[i].fogVersion = 1;
+                EditorUtility.SetDirty(list[i]);
+            }
+            AssetDatabase.SaveAssets();
+            return list;
         }
 
         private static void Theme(string file, System.Action<TrackTheme> init)
@@ -859,12 +985,15 @@ namespace DeliveryDriver.EditorTools
                 "Road" => new Color(0.5f, 0.5f, 0.5f),          // grey (tinted per map, stays neutral)
                 "LaneLine" => new Color(0.92f, 0.92f, 0.92f),
                 "Curb" => new Color(0.35f, 0.35f, 0.35f),
-                "Ramp" => new Color(0.25f, 0.72f, 0.35f),       // green: ramps / hills
-                "Platform" => new Color(0.25f, 0.45f, 0.85f),   // blue: raised platforms
-                "Low" => new Color(0.95f, 0.2f, 0.16f),         // red: jump over
-                "High" => new Color(1f, 0.45f, 0.42f),          // light red: slide under
-                "Block" => new Color(0.62f, 0.06f, 0.06f),      // dark red: dodge
-                "Breakable" => new Color(0.92f, 0.35f, 0.1f),   // orange-red: punch through
+                "Sidewalk" => new Color(0.68f, 0.71f, 0.76f),   // lighter, cooler grey than the road: fills curb -> houses
+                // Walkable geometry: muted so it never reads as a hazard colour.
+                "Ramp" => new Color(0.36f, 0.56f, 0.5f),        // sage teal: ramps / hills
+                "Platform" => new Color(0.45f, 0.42f, 0.62f),   // slate violet: raised platforms
+                // Obstacle archetypes (one shared material each, so pooled chunks batch):
+                "Low" => new Color(1f, 0.6f, 0.02f),            // ORANGE-YELLOW: jump over
+                "High" => new Color(0.05f, 0.8f, 1f),           // CYAN: slide under
+                "Block" => new Color(0.85f, 0.08f, 0.08f),      // RED: lane switch (dodge)
+                "Breakable" => new Color(0.2f, 1f, 0.25f),      // BRIGHT GREEN: punch through (E)
                 "Driver" => new Color(0.22f, 0.22f, 0.24f),
                 "Head" => new Color(0.5f, 0.5f, 0.52f),
                 "Package" => new Color(0.6f, 0.4f, 0.2f),       // cardboard brown: packages
@@ -888,11 +1017,13 @@ namespace DeliveryDriver.EditorTools
                 "MagnetTip" => new Color(0.85f, 0.86f, 0.9f),
                 "SpeedLine" => new Color(0.96f, 0.96f, 0.96f),  // espresso speed lines
                 "Espresso" => new Color(0.36f, 0.2f, 0.1f),
-                "Oncoming" => new Color(0.95f, 0.1f, 0.45f),    // red-magenta: a hazard that MOVES toward you
+                "Oncoming" => new Color(1f, 0.08f, 0.85f),      // MAGENTA: a hazard that MOVES toward you
                 "Headlight" => new Color(1f, 0.97f, 0.75f),
-                "Wall" => new Color(0.5f, 0.04f, 0.08f),        // darkest red: tall wall, dodge only
-                "Car" => new Color(1f, 0.42f, 0.05f),           // orange: Main Street traffic driving at you
-                "SnowRamp" => new Color(0.35f, 0.9f, 1f),       // bright cyan: snowboard kicker (big air on a board)
+                "Wall" => new Color(0.7f, 0.04f, 0.06f),        // RED (deeper): tall wall, lane switch only
+                "Car" => new Color(1f, 0.08f, 0.85f),           // MAGENTA: Main Street traffic driving at you
+                "SnowRamp" => new Color(0.93f, 0.97f, 1f),      // snow white: kicker (big air on the snowboard / rocket)
+                "KickerWall" => new Color(0.62f, 0.45f, 1f),    // VIOLET (glow): only a kicker gets you over / onto it
+                "Beacon" => new Color(1f, 0.85f, 0.25f),        // warm gold beam: the next house to deliver to
                 "Snowboard" => new Color(0.1f, 0.75f, 0.35f),
                 "Rocket" => new Color(0.85f, 0.87f, 0.92f),
                 "Flame" => new Color(1f, 0.55f, 0.1f),
@@ -901,6 +1032,11 @@ namespace DeliveryDriver.EditorTools
             m.SetColor("_BaseColor", c);
             m.SetTexture("_BaseMap", null);
             m.SetFloat("_Smoothness", 0.15f);
+            m.enableInstancing = true;   // Shared by every pooled chunk.
+            // Hazards glow a little so they read at speed and in Zero-G's dark sky; the beacon glows a lot.
+            float glow = name switch { "Low" => 0.35f, "High" => 0.35f, "Breakable" => 0.45f, "Oncoming" => 0.4f, "Car" => 0.4f, "KickerWall" => 0.45f, "Beacon" => 1.6f, _ => 0f };
+            if (glow > 0f) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", c * glow); m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; }
+            else { m.DisableKeyword("_EMISSION"); m.SetColor("_EmissionColor", Color.black); }
             EditorUtility.SetDirty(m);
             mats[name] = m;
             return m;

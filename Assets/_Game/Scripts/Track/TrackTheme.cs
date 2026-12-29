@@ -35,6 +35,8 @@ namespace DeliveryDriver.Track
         [Tooltip("The chunks this map is built from (picked by difficulty as usual). Empty = every chunk on the SegmentSpawner. " +
                  "Keep every chunk passable on every map: a map switch keeps the track already laid ahead.")]
         public TrackSegment[] chunkPool = new TrackSegment[0];
+        [Tooltip("Laid in order at the start of a run on this map (right after the start road), and next in line when you switch to this map.")]
+        public TrackSegment[] introChunks = new TrackSegment[0];
 
         [Header("Obstacle Row Spacing (0 = use the SegmentSpawner's value)")]
         [Tooltip("Seconds of road between obstacle rows on this map (gap = speed x this).")]
@@ -56,8 +58,17 @@ namespace DeliveryDriver.Track
         public Color groundColor = new Color(0.3f, 0.3f, 0.32f);
         public Color laneLineColor = Color.white;
         public Color skyColor = new Color(0.6f, 0.75f, 0.9f);
+        [Header("Distance Fog (ExponentialSquared)")]
+        [Tooltip("Fog colour = Sky Color, so the far end of the street melts into the horizon. Untick to use Fog Color.")]
+        public bool fogMatchesSky = true;
+        [Tooltip("Used only when Fog Matches Sky is off.")]
         public Color fogColor = new Color(0.7f, 0.8f, 0.9f);
-        [Range(0f, 0.05f)] public float fogDensity = 0.008f;
+        [Tooltip("ExponentialSquared density. ~0.012-0.018: the street fades out over the last 100-150 m. 0 = no fog. Tweak live in Play Mode.")]
+        [Range(0f, 0.05f)] public float fogDensity = 0.014f;
+        [HideInInspector] public int fogVersion;   // DevMapBuilder: 1 = moved to ExponentialSquared defaults (never re-applied after).
+
+        /// <summary>The fog colour actually used.</summary>
+        public Color FogColor => fogMatchesSky ? skyColor : fogColor;
 
         // Later: chunk prefab lists, obstacle mix, item box odds, music, skybox...
 

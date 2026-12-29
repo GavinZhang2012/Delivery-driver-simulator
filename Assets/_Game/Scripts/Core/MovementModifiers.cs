@@ -12,7 +12,7 @@ namespace DeliveryDriver.Core
     {
         None = 0,
         Punch = 1 << 0,       // Main Street: E breaks through BreakableBarriers.
-        Snowboard = 1 << 1,   // Frostbite: E summons / stows a snowboard (faster; snowboard ramps launch you).
+        Snowboard = 1 << 1,   // Frostbite: always on a snowboard (faster; kickers launch you).
         Rocket = 1 << 2,      // Zero-G: E switches a rocket on / off (very fast, flies over obstacles).
     }
 

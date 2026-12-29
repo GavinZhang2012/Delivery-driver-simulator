@@ -3,8 +3,9 @@ using UnityEngine;
 namespace DeliveryDriver.Track
 {
     /// <summary>
-    /// Marks a ramp wedge as a snowboard kicker. On foot it's just a ramp you run up and drop off.
-    /// Riding the snowboard (Frostbite, E), leaving its lip launches you into big air (MapAbilities).
+    /// Marks a ramp wedge as a kicker. On foot it's just a ramp you run up and drop off. On Frostbite
+    /// (snowboard) and Zero-G (rocket) leaving its lip launches you into big air (MapAbilities): over
+    /// KickerObstacle walls, onto KickerObstacle roofs, through the packages along the arc.
     /// The wedge mesh rises toward local +Z, so the lip is local z = 1.
     /// </summary>
     public class SnowboardRamp : MonoBehaviour
@@ -15,5 +16,8 @@ namespace DeliveryDriver.Track
         public float LaunchHeight => launchHeight;
         /// <summary>World z of the top edge (pure transform maths: works on freshly re-pooled chunks).</summary>
         public float LipZ => transform.TransformPoint(new Vector3(0f, 0f, 1f)).z;
+        /// <summary>World x range the kicker covers.</summary>
+        public float MinX => transform.TransformPoint(new Vector3(-0.5f, 0f, 0f)).x;
+        public float MaxX => transform.TransformPoint(new Vector3(0.5f, 0f, 0f)).x;
     }
 }

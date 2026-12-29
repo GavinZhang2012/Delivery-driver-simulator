@@ -28,8 +28,35 @@ MonoBehaviour:
     airtimeMultiplier: 1
     fallGravityMultiplier: 1
     maxFallSpeedMultiplier: 1
+  music: {fileID: 0}
+  chunkPool:
+  - {fileID: 1056176757086909880, guid: 70e96c777e57fb640af7c030f4823f17, type: 3}
+  - {fileID: 1590196142014693756, guid: 144274c80590f1a4da2751202df23379, type: 3}
+  - {fileID: 2524138912617022753, guid: cb05bce890fa9724b9490cbdfd55193c, type: 3}
+  - {fileID: 8406121418462383503, guid: 36d8fea5c910e974680a42102c912645, type: 3}
+  - {fileID: 1697319961257635091, guid: 40d9cf25a62f0014ba9719251abccd25, type: 3}
+  - {fileID: 6415642107364492558, guid: e8cbd7b4e64e14c4699d8744459e2c02, type: 3}
+  - {fileID: 7901792070019434298, guid: c694ba33e366ea84ca78c6bdb7081542, type: 3}
+  - {fileID: 2064233778474735269, guid: ae09a2a24a6893744955170de9275248, type: 3}
+  - {fileID: 4320738660098198252, guid: 47936a206568a9240957b5ab0b637737, type: 3}
+  - {fileID: 2960147751796480466, guid: bd50820454c84954fb43b7038ddd3dd0, type: 3}
+  - {fileID: 794442579516333349, guid: a2807b9800f875f4aae3abafbbca3c5f, type: 3}
+  - {fileID: 4685358218076899767, guid: d5df79fd65f9f6d478e50cb8da9e38cc, type: 3}
+  - {fileID: 8620945208851156903, guid: 04f5c760d32147a4aae7f7e6bf6e25f1, type: 3}
+  - {fileID: 7554212109333980049, guid: a284f4dd65df07c498d8f75383f4e849, type: 3}
+  - {fileID: 5354527456503147929, guid: 07221bbfd27dcfa42a2269eadf8e6d7e, type: 3}
+  introChunks:
+  - {fileID: 5499470160780175098, guid: 35c03b4b1d7a7f147afee383e0b4b10c, type: 3}
+  minReactionTime: 0
+  postActionRecoveryTime: 0
+  speedRampRate: 0
+  maxForwardSpeed: 0
+  minReactionTimeFloor: 0
+  obstacleDensityRamp: 0
   groundColor: {r: 0.27, g: 0.27, b: 0.3, a: 1}
   laneLineColor: {r: 1, g: 0.92, b: 0.6, a: 1}
   skyColor: {r: 0.58, g: 0.74, b: 0.92, a: 1}
+  fogMatchesSky: 1
   fogColor: {r: 0.7, g: 0.8, b: 0.92, a: 1}
-  fogDensity: 0.006
+  fogDensity: 0.012
+  fogVersion: 1

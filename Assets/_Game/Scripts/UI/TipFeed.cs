@@ -18,9 +18,11 @@ namespace DeliveryDriver.UI
         [SerializeField] private TMP_Text template;
 
         [Header("Feed")]
-        [SerializeField, Min(0.2f)] private float lineDuration = 1.8f;
+        [SerializeField, Min(0.2f)] private float lineDuration = 2.6f;
         [Tooltip("Pixels (at 1080p) between lines.")]
-        [SerializeField, Min(10f)] private float lineSpacing = 44f;
+        [SerializeField, Min(10f)] private float lineSpacing = 72f;
+        [Tooltip("New lines punch in at this scale and settle to 1.")]
+        [SerializeField, Min(1f)] private float popScale = 1.7f;
         [SerializeField, Min(1)] private int maxLines = 6;
         [SerializeField] private Color tipColor = new Color(0.45f, 1f, 0.45f);
         [SerializeField] private Color doubleColor = new Color(1f, 0.85f, 0.2f);
@@ -69,6 +71,8 @@ namespace DeliveryDriver.UI
                 l.y = Mathf.Lerp(l.y, targetY, 1f - Mathf.Exp(-14f * dt));   // Slide down smoothly as new lines arrive.
                 float slideIn = Mathf.Clamp01(l.age / 0.12f);
                 l.text.rectTransform.anchoredPosition = new Vector2((1f - slideIn) * 60f, l.y);
+                float k = Mathf.Clamp01(l.age / 0.22f);
+                l.text.rectTransform.localScale = Vector3.one * (Mathf.Lerp(popScale, 1f, k) + Mathf.Sin(k * Mathf.PI) * 0.12f);
                 var c = l.text.color;
                 c.a = l.age < lineDuration * 0.65f ? slideIn : 1f - (l.age - lineDuration * 0.65f) / (lineDuration * 0.35f);
                 l.text.color = c;
@@ -82,6 +86,7 @@ namespace DeliveryDriver.UI
             var t = pool.Count > 0 ? pool.Pop() : Clone();
             t.text = doubled ? $"+${amount} <size=70%>x2!</size>" : $"+${amount}";
             t.color = doubled ? doubleColor : tipColor;
+            t.rectTransform.localScale = Vector3.one * popScale;
             t.gameObject.SetActive(true);
             LastText = t.text;
             lines.Insert(0, new Line { text = t, age = 0f, y = lineSpacing });

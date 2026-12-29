@@ -15,6 +15,12 @@ namespace DeliveryDriver.Track
         public float front, back;
         /// <summary>Lanes -1 / 0 / 1 at index 0 / 1 / 2.</summary>
         public readonly LaneClear[] lanes = { LaneClear.Open, LaneClear.Open, LaneClear.Open };
+        /// <summary>Seconds you may still be in the air after this row (kicker walls / roofs): the next row waits that long.</summary>
+        public float airSeconds;
+        /// <summary>This row is a kicker's lip (you leave the ground here).</summary>
+        public bool launches;
+        /// <summary>This row is a KickerObstacle (wall / roof) that its kicker launches you over / onto.</summary>
+        public bool kickerTarget;
 
         public bool HasOpenLane => lanes[0] == LaneClear.Open || lanes[1] == LaneClear.Open || lanes[2] == LaneClear.Open;
 

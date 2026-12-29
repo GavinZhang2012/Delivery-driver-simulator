@@ -30,11 +30,14 @@ namespace DeliveryDriver.EditorTools
                 "Medium_JumpSlideRhythm", "Medium_SnowDrifts", "Medium_Squeeze",
                 "Hard_RhythmMix", "Hard_SqueezeGauntlet", "Hard_Icefall",
                 "Easy_Kicker", "Medium_DoubleKicker", "Hard_BigAir",
+                "Easy_SideKickers", "Easy_KickerAlley", "Medium_KickerSlalom", "Medium_SplitKickers", "Hard_TwinKickers", "Hard_KickerGauntlet",
+                "Medium_IceWallLeft", "Medium_IceWallSplit", "Hard_IceWallMiddle", "Medium_TruckJump", "Hard_TruckJump",
             },
             new[] {   // Zero-G Strip Mall
                 "Easy_Weave", "Easy_LaunchPads", "Easy_Moonwalk",
                 "Medium_SlalomWeave", "Medium_SkyBridge", "Medium_Hill",
                 "Hard_SlalomZigzag", "Hard_Asteroids", "Hard_Gauntlet",
+                "Medium_ForceFieldRight", "Medium_ForceFieldTwin", "Hard_ForceFieldMiddle",
             },
         };
 
@@ -115,7 +118,7 @@ namespace DeliveryDriver.EditorTools
             Houses(c);
             list.Add(c.Save());
 
-            // ================= Main Street traffic: cars (big orange boxes) driving at you
+            // ================= Main Street traffic: cars (big magenta boxes) driving at you
             c = new Chunk("Easy_Traffic", SegmentDifficulty.Easy);
             Car(c, 0, 32f, 12f);                                // Middle lane closed from z ~18.
             Mystery(c, -1, 0f, 16f);
@@ -152,15 +155,211 @@ namespace DeliveryDriver.EditorTools
             Houses(c);
             list.Add(c.Save());
 
+            // ---- Narrow kickers (1-2 lanes): pick your lane to catch air.
+            c = new Chunk("Easy_SideKickers", SegmentDifficulty.Easy);
+            SnowRamp(c, -1, -1, 6f, 12f, 1.2f);                 // left lane
+            SnowRamp(c, 1, 1, 18f, 24f, 1.2f);                  // right lane
+            SnowRamp(c, 0, 1, 29f, 35f, 1.3f);                  // middle + right
+            Houses(c);
+            list.Add(c.Save());
+
+            c = new Chunk("Easy_KickerAlley", SegmentDifficulty.Easy);
+            SnowRamp(c, -1, 0, 6f, 13f, 1.3f);                  // left + middle
+            Low(c, 1, 20f);                                     // [. . J]
+            SnowRamp(c, 0, 0, 26f, 32f, 1.2f);                  // middle
+            Mystery(c, 1, 0f, 30f);
+            Houses(c);
+            list.Add(c.Save());
+
+            c = new Chunk("Medium_KickerSlalom", SegmentDifficulty.Medium);
+            SnowRamp(c, -1, -1, 4f, 10f, 1.2f);
+            Block(c, 0, 17f); Block(c, 1, 17f);                 // [. X X]
+            SnowRamp(c, 1, 1, 24f, 30f, 1.2f);
+            Block(c, -1, 32f); Block(c, 0, 32f);                // [X X .]
+            Houses(c);
+            list.Add(c.Save());
+
+            c = new Chunk("Medium_SplitKickers", SegmentDifficulty.Medium);
+            SnowRamp(c, 0, 1, 5f, 12f, 1.4f);                   // middle + right
+            Low(c, -1, 9f);                                     // [J . .] beside it
+            Low(c, 0, 22f); Low(c, 1, 22f);                     // [. J J]
+            SnowRamp(c, -1, -1, 27f, 33f, 1.2f);                // left
+            Houses(c);
+            list.Add(c.Save());
+
+            c = new Chunk("Hard_TwinKickers", SegmentDifficulty.Hard);
+            SnowRamp(c, -1, -1, 4f, 10f, 1.4f);
+            SnowRamp(c, 1, 1, 4f, 10f, 1.4f);
+            Block(c, 0, 8.5f);                                  // [. X .] between the two kickers
+            Low(c, -1, 21f); Low(c, 0, 21f); Low(c, 1, 21f);    // [J J J]
+            SnowRamp(c, 0, 0, 27f, 34f, 1.6f, 6f);              // middle: the big one
+            Houses(c);
+            list.Add(c.Save());
+
+            c = new Chunk("Hard_KickerGauntlet", SegmentDifficulty.Hard);
+            SnowRamp(c, 0, 0, 4f, 9f, 1.2f);
+            Block(c, -1, 14f); Block(c, 1, 14f);                // [X . X]
+            SnowRamp(c, -1, 0, 19f, 25f, 1.3f);                 // left + middle
+            Block(c, 1, 23f);                                   // [. . X] beside it
+            Block(c, -1, 33f); Block(c, 1, 33f);                // [X . X]
+            Mystery(c, 0, 0f, 29f);
+            Houses(c);
+            list.Add(c.Save());
+
             c = new Chunk("Hard_BigAir", SegmentDifficulty.Hard);
             SnowRamp(c, 4f, 12f, 1.8f, 6.5f);                   // The big one.
             Low(c, -1, 23f); Block(c, 0, 23f); Low(c, 1, 23f);  // [J X J]
             Block(c, -1, 33f); Block(c, 1, 33f);                // [X . X]
             Houses(c);
             list.Add(c.Save());
+
+            BuildKickerChunks(list);
         }
 
-        /// <summary>A car: a big orange box parked at z that drives `travel` metres at you when you get close.</summary>
+        private static readonly string[][] MapIntros =
+        {
+            new[] { "Intro_MainStreet" },
+            new[] { "Intro_Frostbite", "Intro_Frostbite2" },
+            new[] { "Intro_ZeroG", "Intro_ZeroG2" },
+        };
+
+        // ---- Kicker-built levels -----------------------------------------------------------------
+        // Launch numbers (PlayerController: rise g 26.2 / fall x1.5 on Frostbite; Zero-G floatier), checked at
+        // the slowest (Frostbite 20 m/s on the board, Zero-G 25 m/s on the rocket) and fastest (36 m/s) speeds:
+        //   wall kicker: lip 1.3 m, launch 6.5 m (Zero-G 4.5 m); wall front 13 m past the lip, 4.5 m tall
+        //   (Zero-G 4.0 m: its normal jump peaks at 3.4 m). Feet are >= 0.3 m over it at every speed.
+        //   Air packages: 6 m past the lip at 5.3 m, and right over the wall at 7.2 m (6.6 m Zero-G).
+        //   roof kicker: lip 1.3 m, launch 2.5 m; truck roof 2.2 m tall from 6 to 26 m past the lip.
+        private const float KickLip = 1.3f, KickLen = 6f, WallGap = 13f;
+
+        /// <summary>
+        /// A wall you can only fly over: kicker(s) in lanes fromLane..toLane, then a full-width wall that the
+        /// map's gear launches you over. Lanes without a kicker are closed. Packages ride the arc (optimal line).
+        /// Keep it the chunk's FIRST row (so spacing never pulls the wall away from its kicker).
+        /// </summary>
+        private static float KickerWall(Chunk c, float kickerStart, int fromLane, int toLane, Core.ThemeAbility needs, int packageLane = 99)
+        {
+            bool zeroG = needs == Core.ThemeAbility.Rocket;
+            float lip = kickerStart + KickLen;
+            SnowRamp(c, fromLane, toLane, kickerStart, lip, KickLip, zeroG ? 4.5f : 6.5f);
+            float h = zeroG ? 4f : 4.5f, wallZ = lip + WallGap;
+            var wall = Box("KickerWall", c.Obstacles, new Vector3(0f, h * 0.5f, wallZ + 0.3f), new Vector3(LaneWidth * 3f + 0.6f, h, 0.6f), "KickerWall", obstacleLayer);
+            var ko = wall.AddComponent<KickerObstacle>();
+            Reason(ko, zeroG ? "Forgot that rockets work better off a ramp" : "Tried to snowboard through a wall of ice");
+            Set(ko, "needs", (int)needs);
+            int pl = packageLane != 99 ? packageLane : fromLane == toLane ? fromLane : 0;
+            PackageRow(c, pl, 0f, kickerStart - 2.5f);               // Line up...
+            PackageRow(c, pl, 4.7f, lip + 6f);                        // ...catch the rising one...
+            PackageRow(c, pl, zeroG ? 6.0f : 6.6f, wallZ);            // ...and the one over the wall.
+            return wallZ;
+        }
+
+        /// <summary>
+        /// A truck you can only land on: a kicker in `lane`, then a long truck whose roof you ride. On foot it's a
+        /// truck to dodge (its face is an obstacle). Packages on the roof. Snowboard only (hidden elsewhere).
+        /// </summary>
+        private static void KickerRoof(Chunk c, int lane, float kickerStart)
+        {
+            float lip = kickerStart + KickLen;
+            SnowRamp(c, lane, lane, kickerStart, lip, KickLip, 2.5f);
+            float z0 = lip + 6f, z1 = lip + 26f;
+            var roof = Box("KickerRoof", c.Obstacles, new Vector3(LX(lane), 1.1f, (z0 + z1) * 0.5f), new Vector3(ObstacleWidth, 2.2f, z1 - z0), "KickerWall", obstacleLayer);
+            var ko = roof.AddComponent<KickerObstacle>();
+            Reason(ko, "Missed the jump onto the ice-cream truck");
+            Set(ko, "needs", (int)Core.ThemeAbility.Snowboard);
+            Set(ko, "roof", true);
+            PackageRow(c, lane, 0f, kickerStart - 2.5f);
+            PackageRow(c, lane, 2.2f, z0 + 9f, z0 + 13f, z0 + 17f);   // Ride the roof.
+        }
+
+        private static void BuildKickerChunks(List<TrackSegment> list)
+        {
+            const Core.ThemeAbility Board = Core.ThemeAbility.Snowboard, Rocket = Core.ThemeAbility.Rocket;
+
+            // ================= Intros: each map opens with its signature move straight away.
+            var c = new Chunk("Intro_MainStreet", SegmentDifficulty.Easy);
+            PackageRow(c, 0, 0f, 5f, 8f);
+            Low(c, -1, 12f); Low(c, 1, 12f);                    // [J . J]
+            PunchWall(c, 22f);                                  // E: punch (hidden on other maps)
+            PackageRow(c, 0, 0f, 27f, 30f);
+            Car(c, -1, 33.5f, 8f);                              // A car rolls at you down the left lane.
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            c = new Chunk("Intro_Frostbite", SegmentDifficulty.Easy);
+            KickerWall(c, 5f, -1, 1, Board);                    // Full-width kicker -> ice wall: hit the kicker!
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            c = new Chunk("Intro_Frostbite2", SegmentDifficulty.Easy);
+            KickerRoof(c, 0, 4f);                               // Middle kicker -> land on the truck roof.
+            Mystery(c, 1, 0f, 20f);
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            c = new Chunk("Intro_ZeroG", SegmentDifficulty.Easy);
+            KickerWall(c, 5f, -1, 1, Rocket);                   // Rocket off the pad over the force field.
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            c = new Chunk("Intro_ZeroG2", SegmentDifficulty.Easy);
+            Low(c, -1, 8f); Low(c, 0, 8f); Low(c, 1, 8f);       // [J J J] floaty hop...
+            PackageRow(c, 0, 2.6f, 8f);                         // ...with a package at the top of it
+            Wedge(c, "LaunchPad", 18f, 24f, 1.2f, LX(1), ObstacleWidth, "Ramp");
+            PackageRow(c, 1, 2.4f, 28f, 32f);
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            // ================= Frostbite: the kicker is the way through
+            c = new Chunk("Medium_IceWallLeft", SegmentDifficulty.Medium);
+            KickerWall(c, 4f, -1, -1, Board);                   // Only the LEFT lane has a kicker.
+            Houses(c);
+            list.Add(c.Save());
+
+            c = new Chunk("Medium_IceWallSplit", SegmentDifficulty.Medium);
+            SnowRamp(c, 1, 1, 4f, 10f, KickLip, 6.5f);          // A second kicker on the right...
+            KickerWall(c, 4f, -1, -1, Board);                   // ...and one on the left: pick either.
+            Houses(c);
+            list.Add(c.Save());
+
+            // (No obstacles BEFORE a kicker wall: row spacing would insert road between the kicker and its wall.)
+            c = new Chunk("Hard_IceWallMiddle", SegmentDifficulty.Hard);
+            KickerWall(c, 4f, 0, 0, Board);                     // Middle only, then a mixed row after landing.
+            Low(c, -1, 36f); High(c, 1, 36f);                   // [J . S] (spacing pushes it past the landing)
+            Houses(c);
+            list.Add(c.Save());
+
+            c = new Chunk("Medium_TruckJump", SegmentDifficulty.Medium);
+            KickerRoof(c, -1, 4f);                              // Left kicker onto the truck.
+            Low(c, 1, 20f);                                     // Right lane: a hurdle if you skip it.
+            Houses(c);
+            list.Add(c.Save());
+
+            c = new Chunk("Hard_TruckJump", SegmentDifficulty.Hard);
+            KickerRoof(c, 1, 4f);                               // Right kicker onto the truck...
+            Block(c, -1, 22f); High(c, 0, 22f);                 // [X S roof]: the roof is the easy line.
+            Houses(c);
+            list.Add(c.Save());
+
+            // ================= Zero-G: rocket pads over force fields
+            c = new Chunk("Medium_ForceFieldRight", SegmentDifficulty.Medium);
+            KickerWall(c, 4f, 1, 1, Rocket);
+            Houses(c);
+            list.Add(c.Save());
+
+            c = new Chunk("Medium_ForceFieldTwin", SegmentDifficulty.Medium);
+            KickerWall(c, 4f, -1, 0, Rocket, packageLane: -1);  // Left two lanes have the pad.
+            Houses(c);
+            list.Add(c.Save());
+
+            c = new Chunk("Hard_ForceFieldMiddle", SegmentDifficulty.Hard);
+            KickerWall(c, 4f, 0, 0, Rocket);                    // Middle pad only...
+            Block(c, -1, 35f); Block(c, 1, 35f);                // ...then [X . X] after landing (spacing pushes it clear).
+            Houses(c);
+            list.Add(c.Save());
+        }
+
+        /// <summary>A car: a big magenta box parked at z that drives `travel` metres at you when you get close.</summary>
         private static void Car(Chunk c, int lane, float z, float travel)
         {
             var car = Box("Car", c.Obstacles, new Vector3(LX(lane), 0.85f, z), new Vector3(ObstacleWidth, 1.7f, 4.6f), "Car", obstacleLayer);
@@ -173,10 +372,17 @@ namespace DeliveryDriver.EditorTools
         }
 
         /// <summary>A full-width snowboard kicker (a ramp on foot; big air on the snowboard).</summary>
-        private static void SnowRamp(Chunk c, float zLow, float zHigh, float height, float launchHeight = 0f)
+        private static void SnowRamp(Chunk c, float zLow, float zHigh, float height, float launchHeight = 0f) =>
+            SnowRamp(c, -1, 1, zLow, zHigh, height, launchHeight);
+
+        /// <summary>A snowboard kicker covering lanes fromLane..toLane only (1, 2 or 3 lanes wide).</summary>
+        private static void SnowRamp(Chunk c, int fromLane, int toLane, float zLow, float zHigh, float height, float launchHeight = 0f)
         {
-            var go = WedgeObject("SnowboardRamp", c.Geometry, new Vector3(0f, 0f, zLow), Quaternion.identity,
-                new Vector3(LaneWidth * 3f, height, zHigh - zLow), "SnowRamp");
+            int lanes = toLane - fromLane + 1;
+            float x = LaneWidth * (fromLane + toLane) * 0.5f;
+            float width = lanes == 3 ? LaneWidth * 3f : lanes * LaneWidth - 0.2f;   // A hair narrower than its lanes.
+            var go = WedgeObject(lanes == 3 ? "SnowboardRamp" : $"SnowboardRamp_{lanes}Lane", c.Geometry, new Vector3(x, 0f, zLow), Quaternion.identity,
+                new Vector3(width, height, zHigh - zLow), "SnowRamp");
             go.layer = groundLayer;
             var col = go.AddComponent<MeshCollider>();
             col.sharedMesh = WedgeMesh();
@@ -204,9 +410,20 @@ namespace DeliveryDriver.EditorTools
                     if (seg != null) pool.Add(seg); else Debug.LogWarning($"[DevMapBuilder] Map pool {themes[i].name}: no chunk '{name}'.");
                 }
                 SetArray(themes[i], "chunkPool", pool.ToArray());
-                themes[i].movement.abilities = MapAbility[i];   // E: Punch / Snowboard / Rocket.
-                if (i == 1) themes[i].mechanicDescription = "Lane changes are slower and slide past the lane. E summons a snowboard: faster, and the cyan kickers launch you into big air.";
-                if (i == 2) themes[i].mechanicDescription = "About twice the jump height, long hang time. E fires up a rocket: really fast, flying over everything until you press E again.";
+                var intro = new List<TrackSegment>();
+                foreach (string name in MapIntros[i])
+                {
+                    var seg = chunks.Find(s => s != null && s.name == name);
+                    if (seg != null) intro.Add(seg); else Debug.LogWarning($"[DevMapBuilder] Map intro {themes[i].name}: no chunk '{name}'.");
+                }
+                SetArray(themes[i], "introChunks", intro.ToArray());
+                themes[i].movement.abilities = MapAbility[i];   // Punch (E) / Snowboard (always on) / Rocket (always on).
+                if (i == 1) themes[i].mechanicDescription = "You're on a snowboard the whole way: slippery steering, and the white kickers launch you over ice walls and onto truck roofs.";
+                if (i == 2)
+                {
+                    themes[i].mechanicDescription = "Rocket strapped on the whole way: really fast, floaty jumps, and the white pads launch you over force fields.";
+                    themes[i].maxForwardSpeed = 24f;   // x1.5 rocket on top = 36 m/s, the same top speed as the snowboard.
+                }
                 UnityEditor.EditorUtility.SetDirty(themes[i]);
             }
             UnityEditor.AssetDatabase.SaveAssets();

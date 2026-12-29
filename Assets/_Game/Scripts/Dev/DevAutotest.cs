@@ -37,7 +37,28 @@ namespace DeliveryDriver.Dev
                 }
         }
 
-        private void Log(string s) { log.Add(s); Debug.Log("[Autotest] " + s); }
+        private float nextBeat;
+
+        /// <summary>Every 2 s (real time) one state line in heartbeat.txt: if the game ever freezes, the last line shows where.</summary>
+        private void Update()
+        {
+            if (Time.unscaledTime < nextBeat || player == null) return;
+            nextBeat = Time.unscaledTime + 2f;
+            try
+            {
+                File.AppendAllText(Path.Combine(folder, "heartbeat.txt"),
+                    $"t {Time.unscaledTime:0} z {player.transform.position.z:0.0} speed {player.ForwardSpeed:0.0} timeScale {Time.timeScale:0.00} " +
+                    $"chunks {spawner.ActiveSegments.Count} crashed {player.IsCrashed} last '{(log.Count > 0 ? log[log.Count - 1] : "")}'\n");
+            }
+            catch (IOException) { }
+        }
+
+        private void Log(string s)
+        {
+            log.Add(s);
+            Debug.Log("[Autotest] " + s);
+            try { File.AppendAllText(Path.Combine(folder, "autotest_partial.txt"), s + "\n"); } catch (IOException) { }   // Survives a freeze.
+        }
         private void Shot(string name) => ScreenCapture.CaptureScreenshot(Path.Combine(folder, name + ".png"));
 
         private TrackSegment Chunk(string name)
@@ -87,6 +108,9 @@ namespace DeliveryDriver.Dev
             Log($"tip feed: {(feed != null ? $"last '{feed.LastText}', lines showing {feed.LineCount}" : "MISSING")}");
             Shot("tip_feed");
             yield return null;
+            yield return HudTest();
+            ColourTest();
+            yield return BeaconTest();
             yield return ChoiceTunnelTest();
             yield return SpeedLockTest();
             run.ApplyTheme(0);
@@ -97,6 +121,7 @@ namespace DeliveryDriver.Dev
             yield return RowSpacingTest();
             yield return MapPoolTest();
             yield return AbilityTest();
+            yield return RouteTest();
             run.ApplyTheme(0);
             yield return RampTest();
             yield return SideHitTest();
@@ -166,6 +191,160 @@ namespace DeliveryDriver.Dev
             yield return new WaitForSeconds(0.5f);
         }
 
+        /// <summary>Obstacle archetype colours: which shared material each kind uses across every chunk prefab.</summary>
+        private void ColourTest()
+        {
+            var byKind = new Dictionary<string, HashSet<Material>>();
+            int renderers = 0;
+            foreach (var p in spawner.SegmentPrefabs)
+            {
+                if (p == null) continue;
+                foreach (var o in p.GetComponentsInChildren<Obstacle>(true))
+                {
+                    string kind = o is BreakableBarrier ? "Punch" : o is MovingHazard ? "Moving" : o is KickerObstacle ? "KickerOnly" : o.name switch
+                    {
+                        "LowBarrier" => "Jump", "DuckSign" => "Slide", _ => "LaneSwitch",
+                    };
+                    var r = o.GetComponent<Renderer>();
+                    if (r == null) continue;
+                    renderers++;
+                    if (!byKind.TryGetValue(kind, out var set)) byKind[kind] = set = new HashSet<Material>();
+                    set.Add(r.sharedMaterial);
+                }
+            }
+            var parts = new List<string>();
+            foreach (var kv in byKind)
+            {
+                var names = new List<string>();
+                foreach (var m in kv.Value) names.Add(m != null ? $"{m.name} #{ColorUtility.ToHtmlStringRGB(m.GetColor("_BaseColor"))}" : "null");
+                parts.Add($"{kv.Key}: {string.Join(", ", names)}");
+            }
+            Log($"obstacle colours ({renderers} obstacle renderers in {spawner.SegmentPrefabs.Count} chunk prefabs): {string.Join("  |  ", parts)}");
+        }
+
+        /// <summary>Next-house beacon: on the HUD's next house while carrying; moves on / hides the moment it's delivered.</summary>
+        private IEnumerator BeaconTest()
+        {
+            var beacon = FindAnyObjectByType<NextHouseBeacon>();
+            var director = spawner.GetComponent<DeliveryDirector>();
+            var pu = player.GetComponent<PowerUpManager>();
+            if (beacon == null || director == null) { Log("beacon: FAIL no NextHouseBeacon / DeliveryDirector"); yield break; }
+            if (player.IsCrashed) { player.Respawn(new Vector3(0f, 0.05f, player.transform.position.z + 2f), 0); player.BeginRun(); }
+            run.ApplyTheme(0);
+            spawner.DebugForce(Chunk("Easy_OpenRoad"));
+            spawner.Rebuild();
+            yield return new WaitForSeconds(1.5f);
+            // Chase packages until we carry one whose house is addressed.
+            float t0 = Time.time;
+            while (director.NextHouse == null && Time.time - t0 < 20f && !player.IsCrashed)
+            {
+                if (pu != null) pu.GrantGrace(1f);
+                int? want = director.TargetLane;
+                if (want.HasValue && want.Value != player.CurrentLane) player.RequestLaneChange(want.Value - player.CurrentLane);
+                yield return null;
+            }
+            yield return null;
+            var first = director.NextHouse;
+            bool onIt = first != null && beacon.Current == first;
+            float dz = first != null ? first.transform.position.z - player.transform.position.z : 0f;
+            Log($"beacon: carrying {(first != null)}, beacon on the HUD's next house {onIt} ({(first != null ? (first.Side < 0 ? "left" : "right") : "-")}, {dz:0} m ahead), beacon at the porch {(first != null && Vector3.Distance(beacon.transform.position, first.LandingPoint) < 0.01f)}");
+            if (first == null) yield break;
+            bool shot = false;
+            t0 = Time.time;
+            while (!first.Served && Time.time - t0 < 25f && !player.IsCrashed)   // Until THIS house is delivered.
+            {
+                if (pu != null) pu.GrantGrace(1f);
+                if (!shot && first.transform.position.z - player.transform.position.z < 30f) { Shot("beacon_next_house"); shot = true; }
+                yield return null;
+            }
+            yield return null;   // Beacon updates in LateUpdate.
+            Log($"beacon after delivery: house served {first.Served}, beacon still on it {beacon.Current == first} (expect False), now on {(beacon.Current != null ? $"the next house {beacon.Current.transform.position.z - player.transform.position.z:0} m ahead" : "nothing (no other order)")}, matches HUD {beacon.Current == director.NextHouse}");
+        }
+
+        /// <summary>HUD readability: dark backings, and the order text never overlaps the F1 debug box.</summary>
+        private IEnumerator HudTest()
+        {
+            var dbg = FindAnyObjectByType<DeliveryDriver.UI.GreyboxDebugHud>();
+            var hud = FindAnyObjectByType<DeliveryDriver.UI.RunHUD>();
+            if (dbg == null || hud == null) { Log("hud: FAIL missing GreyboxDebugHud / RunHUD"); yield break; }
+            bool defaultShown = dbg.ShowStats;
+            Transform root = hud.transform;
+            var orderBack = FindDeep(root, "OrderBacking") as RectTransform;
+            var statsBack = FindDeep(root, "StatsBacking") as RectTransform;
+            foreach (bool on in new[] { false, true })
+            {
+                dbg.ShowStats = on;
+                yield return null; yield return null;
+                string overlap = "-";
+                if (orderBack != null && orderBack.gameObject.activeInHierarchy)
+                {
+                    var c = new Vector3[4];
+                    orderBack.GetWorldCorners(c);   // Screen-space overlay canvas: world = screen pixels (y up).
+                    var box = DeliveryDriver.UI.GreyboxDebugHud.StatsRect;
+                    float topFromTop = Screen.height - c[1].y, left = c[0].x;
+                    bool hits = on && left < box.xMax && topFromTop < box.yMax;
+                    overlap = $"order panel x {c[0].x:0}-{c[2].x:0}, top {topFromTop:0} px from the top -> overlaps the debug box {hits}";
+                }
+                Log($"hud (debug box {(on ? "ON" : "off")}): {overlap}; stats panel {(statsBack != null && statsBack.gameObject.activeInHierarchy ? $"{statsBack.sizeDelta.x:0}x{statsBack.sizeDelta.y:0}" : "MISSING")}");
+                Shot(on ? "hud_debug_on" : "hud_debug_off");
+                yield return null;
+            }
+            Log($"hud: debug box shown by default in this build {defaultShown} (expect False outside the Editor)");
+            dbg.ShowStats = true;   // The other screenshots keep the stats box for diagnosis.
+        }
+
+        private static Transform FindDeep(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            foreach (Transform c in t) { var f = FindDeep(c, name); if (f != null) return f; }
+            return null;
+        }
+
+        /// <summary>
+        /// Collectable route: on random chunks, a bot that always steers to the nearest package ahead (like a
+        /// player would) should get (nearly) all of them. Compared with the old random spots. Invincible
+        /// (grace) so the number measures the package layout, not obstacle dodging.
+        /// </summary>
+        private IEnumerator RouteTest()
+        {
+            var director = spawner.GetComponent<DeliveryDirector>();
+            var pu = player.GetComponent<PowerUpManager>();
+            if (director == null || pu == null) { Log("route: FAIL no DeliveryDirector / PowerUpManager"); yield break; }
+            if (player.IsCrashed) { player.Respawn(new Vector3(0f, 0.05f, player.transform.position.z + 2f), 0); player.BeginRun(); }
+            bool wasRoute = director.CollectableRoute;
+            foreach (bool route in new[] { true, false })
+                foreach (float speed in route ? new[] { 18f, 28f } : new[] { 18f })   // Old random layout: one baseline speed.
+                    for (int m = 0; m < run.Themes.Length; m++)
+                    {
+                        director.CollectableRoute = route;
+                        run.ApplyTheme(m);
+                        player.SpeedLock = speed;
+                        spawner.DebugForce(null);
+                        spawner.Rebuild();
+                        yield return null;
+                        int got0 = director.PackagesPickedUp, left0 = director.PackagesLeftBehind;
+                        float travelled = 0f, lastZ = player.transform.position.z;
+                        while (travelled < 450f && !player.IsCrashed)
+                        {
+                            pu.GrantGrace(1f);
+                            int? want = director.TargetLane;
+                            if (want.HasValue && want.Value != player.CurrentLane) player.RequestLaneChange(want.Value - player.CurrentLane);
+                            float dz = player.transform.position.z - lastZ; if (dz > 0f) travelled += dz; lastZ = player.transform.position.z;
+                            yield return null;
+                        }
+                        int got = director.PackagesPickedUp - got0, left = director.PackagesLeftBehind - left0;
+                        Log($"route {(route ? "ON " : "off")} {run.Themes[m].displayName,-20} @ {speed:0} m/s: picked up {got}, left behind {left} -> {(got + left > 0 ? 100f * got / (got + left) : 0f):0}%{(player.IsCrashed ? "  CRASHED" : "")}");
+                        if (player.IsCrashed) { player.Respawn(new Vector3(0f, 0.05f, player.transform.position.z + 2f), 0); player.BeginRun(); }
+                    }
+            director.CollectableRoute = wasRoute;
+            player.SpeedLock = 0f;
+            run.ApplyTheme(0);
+            spawner.DebugForce(Chunk("Easy_OpenRoad"));
+            spawner.Rebuild();
+            while (player.CurrentLane != 0) { player.RequestLaneChange(-player.CurrentLane); yield return null; }
+            yield return new WaitForSeconds(2f);   // Grace runs out on empty road.
+        }
+
         /// <summary>Audio hooks: what fired during the whole test run, and empty slots stay silent (no console noise).</summary>
         private void AudioTest()
         {
@@ -194,7 +373,6 @@ namespace DeliveryDriver.Dev
 
             // Cars: the middle lane of Easy_Traffic, dodge left once it starts driving.
             run.ApplyTheme(0);
-            bool punchToggled = ab.Toggle();
             spawner.DebugForce(Chunk("Easy_Traffic"));
             spawner.Rebuild();
             yield return null;
@@ -210,17 +388,18 @@ namespace DeliveryDriver.Dev
                 if (!shot && car.IsDriving && car.transform.position.z - player.transform.position.z < 20f) { Shot("ability_car"); shot = true; }
                 yield return null;
             }
-            Log($"cars: E on Main Street toggles nothing extra {!punchToggled}; car found {car != null}, drove {(car != null ? carZ0 - car.transform.localPosition.z : 0f):0.0} m toward you, dodged without crashing {!player.IsCrashed}");
+            Log($"cars: gear on Main Street: snowboard {ab.OnSnowboard} rocket {ab.RocketOn} (expect False False); car found {car != null}, drove {(car != null ? carZ0 - car.transform.localPosition.z : 0f):0.0} m toward you, dodged without crashing {!player.IsCrashed}");
             if (player.IsCrashed) yield break;
             while (player.CurrentLane != 0) { player.RequestLaneChange(-player.CurrentLane); yield return null; }
 
-            // Snowboard over Easy_Kicker.
+            // Snowboard (always on in Frostbite) over Easy_Kicker.
             run.ApplyTheme(1);
             spawner.DebugForce(Chunk("Easy_Kicker"));
             spawner.Rebuild();
             yield return null;
+            yield return null;
             float base0 = player.BaseSpeed;
-            ab.Toggle();
+            Log($"gear: Frostbite snowboard on by itself {ab.OnSnowboard}");
             float maxRise = 0f, groundY = player.LastGroundY, maxMult = 1f;
             int launches0 = ab.RampLaunches;
             shot = false;
@@ -233,40 +412,77 @@ namespace DeliveryDriver.Dev
             }
             Log($"snowboard: on {ab.OnSnowboard}, speed x{maxMult:0.00} (base {base0:0.0}), kicker launches {ab.RampLaunches - launches0}, highest {maxRise:0.0} m above the road, crashed {player.IsCrashed}");
             if (player.IsCrashed) yield break;
-            ab.Toggle();
-            yield return new WaitForSeconds(1.2f);
-            Log($"snowboard off: on {ab.OnSnowboard}, ability speed x{player.AbilitySpeedMultiplier:0.00}");
-            run.ApplyTheme(1);
-            ab.SetSnowboard(true);
-            run.ApplyTheme(0);
-            yield return null;
-            Log($"snowboard after switching to Main Street: on {ab.OnSnowboard} (expect False)");
+            // Narrow kicker: Easy_SideKickers has a 1-lane kicker in the LEFT lane first.
+            spawner.DebugForce(Chunk("Easy_SideKickers"));
+            spawner.Rebuild();
+            while (player.CurrentLane != -1) { player.RequestLaneChange(-1); yield return null; }
+            int nl0 = ab.RampLaunches;
+            float narrowRise = 0f, gy = player.LastGroundY;
+            for (float t = 0f; t < 3f && !player.IsCrashed; t += Time.deltaTime)
+            {
+                narrowRise = Mathf.Max(narrowRise, player.transform.position.y - gy);
+                yield return null;
+            }
+            Log($"snowboard on a 1-lane kicker (left lane, Easy_SideKickers): launches {ab.RampLaunches - nl0}, highest {narrowRise:0.0} m, crashed {player.IsCrashed}");
+            if (player.IsCrashed) yield break;
+            while (player.CurrentLane != 0) { player.RequestLaneChange(1); yield return null; }
 
-            // Rocket over Hard_Asteroids (blocks in every lane).
-            run.ApplyTheme(2);
-            spawner.DebugForce(Chunk("Hard_Asteroids"));
+            // Kicker-only walls and the truck roof, at the slowest and the top speed.
+            foreach (float lockSpeed in new[] { 16.8f, 30f })
+            {
+                player.SpeedLock = lockSpeed;
+                yield return KickerRun(ab, 1, "Intro_Frostbite", 0);
+                yield return KickerRun(ab, 1, "Medium_IceWallLeft", -1);
+                yield return KickerRun(ab, 1, "Medium_TruckJump", -1);
+                yield return KickerRun(ab, 2, "Medium_ForceFieldRight", 1);
+                yield return KickerRun(ab, 2, "Hard_ForceFieldMiddle", 0);
+                if (player.IsCrashed) yield break;
+            }
+            // On Main Street the same chunk's wall is hidden (no gear to launch you).
+            run.ApplyTheme(0);
+            spawner.DebugForce(Chunk("Medium_IceWallLeft"));
             spawner.Rebuild();
             yield return null;
-            ab.Toggle();
-            float maxY = 0f, peakMult = 1f, travelled = 0f, lastZ = player.transform.position.z;
-            shot = false;
-            while (travelled < 250f && !player.IsCrashed)
+            int shownWalls = 0;
+            foreach (var seg in spawner.ActiveSegments) foreach (var k in seg.GetComponentsInChildren<KickerObstacle>()) shownWalls++;
+            Log($"kicker walls on Main Street: {shownWalls} showing (expect 0); snowboard {ab.OnSnowboard} (expect False)");
+
+            // Map intros: a fresh run opens with the map's own showcase chunks right after the start road.
+            spawner.DebugForce(null);
+            for (int m = 0; m < run.Themes.Length; m++)
             {
-                maxY = Mathf.Max(maxY, player.transform.position.y);
+                run.ApplyTheme(m);
+                spawner.Rebuild();
+                yield return null;
+                var names = new List<string>();
+                foreach (var seg in spawner.ActiveSegments) { names.Add(seg.name); if (names.Count >= 5) break; }
+                float firstAction = -1f;
+                foreach (var seg in spawner.ActiveSegments)
+                    if (seg.Obstacles.Count > 0 && seg.EndZ > player.transform.position.z) { firstAction = Mathf.Max(0f, seg.StartZ - player.transform.position.z); break; }
+                Log($"intro {run.Themes[m].displayName}: track {string.Join(" > ", names)}; first obstacles {firstAction:0} m ahead");
+            }
+            player.SpeedLock = 18f;
+
+            // Rocket (always on in Zero-G): speed only, stays on the ground on open road.
+            run.ApplyTheme(2);
+            spawner.DebugForce(Chunk("Easy_OpenRoad"));
+            spawner.Rebuild();
+            yield return null;
+            float groundY0 = player.LastGroundY, maxRiseR = 0f, peakMult = 1f, travelled = 0f, lastZ = player.transform.position.z;
+            shot = false;
+            while (travelled < 200f && !player.IsCrashed)
+            {
+                maxRiseR = Mathf.Max(maxRiseR, player.transform.position.y - groundY0);
                 peakMult = Mathf.Max(peakMult, player.ForwardSpeed / Mathf.Max(0.1f, player.BaseSpeed));
                 float dz = player.transform.position.z - lastZ; if (dz > 0f) travelled += dz; lastZ = player.transform.position.z;
                 if (!shot && travelled > 80f) { Shot("ability_rocket"); shot = true; }
                 yield return null;
             }
-            Log($"rocket: on {ab.RocketOn}, speed x{peakMult:0.00} ({player.ForwardSpeed:0.0} m/s), flying height {maxY:0.0} m, 250 m over asteroids, crashed {player.IsCrashed}");
+            Log($"rocket: on {ab.RocketOn}, speed x{peakMult:0.00} ({player.ForwardSpeed:0.0} m/s), highest {maxRiseR:0.00} m above the road (expect ~0: no flying), grounded {player.IsGrounded}, lifted {player.IsLifted}, crashed {player.IsCrashed}");
             if (player.IsCrashed) yield break;
-            spawner.DebugForce(Chunk("Easy_OpenRoad"));   // The bot doesn't steer after landing.
-            spawner.Rebuild();
-            yield return null;
-            ab.Toggle();
-            yield return new WaitUntil(() => player.IsCrashed || player.IsGrounded);
+            run.ApplyTheme(0);
             yield return new WaitForSeconds(1.5f);
-            Log($"rocket off: on {ab.RocketOn}, landed {player.IsGrounded}, crashed {player.IsCrashed}, ability speed x{player.AbilitySpeedMultiplier:0.00}, lift {player.AbilityLiftHeight:0.0}");
+            Log($"rocket after switching to Main Street: on {ab.RocketOn} (expect False), ability speed x{player.AbilitySpeedMultiplier:0.00}");
 
             player.SpeedLock = 0f;
             ab.StopAll();
@@ -274,6 +490,49 @@ namespace DeliveryDriver.Dev
             spawner.DebugForce(Chunk("Easy_OpenRoad"));
             spawner.Rebuild();
             yield return new WaitForSeconds(0.3f);
+            if (player.IsCrashed) { player.Respawn(new Vector3(0f, 0.05f, player.transform.position.z + 2f), 0); player.BeginRun(); }
+        }
+
+        /// <summary>
+        /// Ride one kicker chunk in the kicker's lane with the map's gear: the wall must be cleared (or the roof
+        /// landed on) without crashing. Logs launches, height over the obstacle and packages picked up.
+        /// </summary>
+        private IEnumerator KickerRun(MapAbilities ab, int theme, string chunk, int lane)
+        {
+            if (player.IsCrashed) yield break;
+            var director = spawner.GetComponent<DeliveryDirector>();
+            var pu = player.GetComponent<PowerUpManager>();
+            float lockWas = player.SpeedLock;
+            var t = run.Themes[theme];
+            if (t.maxForwardSpeed > 0f) player.SpeedLock = Mathf.Min(lockWas, t.maxForwardSpeed);   // Zero-G tops out at 24 (x1.5 rocket = 36).
+            run.ApplyTheme(theme);
+            spawner.DebugForce(Chunk(chunk));
+            spawner.Rebuild();
+            yield return null;
+            KickerObstacle target = null;
+            foreach (var seg in spawner.ActiveSegments)
+                foreach (var k in seg.GetComponentsInChildren<KickerObstacle>())
+                    if (k.transform.position.z > player.transform.position.z + 10f && (target == null || k.transform.position.z < target.transform.position.z)) target = k;
+            if (target == null) { Log($"kicker {chunk}: FAIL no KickerObstacle showing on {run.Themes[theme].displayName}"); yield break; }
+            var tb = target.GetComponent<Collider>().bounds;
+            int launches0 = ab.RampLaunches, picked0 = director != null ? director.PackagesPickedUp : 0;
+            float overBy = float.NegativeInfinity, roofTime = 0f;
+            bool shot = false;
+            float t0 = Time.time;
+            if (pu != null) pu.ClearAll();   // No power-up help (and no invincibility grace).
+            while (!player.IsCrashed && player.transform.position.z < tb.max.z + 3f && Time.time - t0 < 12f)
+            {
+                if (player.CurrentLane != lane && player.transform.position.z < tb.min.z - 25f) player.RequestLaneChange(lane - player.CurrentLane);
+                var p = player.transform.position;
+                if (p.z > tb.min.z - 0.5f && p.z < tb.min.z + 0.8f) overBy = Mathf.Max(overBy, p.y - tb.max.y);
+                if (target.IsRoof && player.IsGrounded && p.z > tb.min.z && p.z < tb.max.z && Mathf.Abs(p.y - tb.max.y) < 0.3f) roofTime += Time.deltaTime;
+                if (!shot && ab.RampLaunches > launches0 && p.z > tb.min.z - 8f) { Shot($"kicker_{chunk}_{(player.SpeedLock > 20f ? "fast" : "slow")}"); shot = true; }
+                yield return null;
+            }
+            string speed = $"{player.ForwardSpeed:0} m/s";
+            string what = target.IsRoof ? $"rode the roof {roofTime:0.00} s" : $"cleared the wall by {overBy:0.0} m";
+            Log($"kicker {chunk,-22} {run.Themes[theme].displayName,-20} @ {speed}: lane {player.CurrentLane}, launches {ab.RampLaunches - launches0}, {what}, packages {(director != null ? director.PackagesPickedUp - picked0 : 0)}, crashed {player.IsCrashed}{(player.IsCrashed ? $" ('{run.CrashReason}')" : "")}");
+            player.SpeedLock = lockWas;
             if (player.IsCrashed) { player.Respawn(new Vector3(0f, 0.05f, player.transform.position.z + 2f), 0); player.BeginRun(); }
         }
 
@@ -911,7 +1170,7 @@ namespace DeliveryDriver.Dev
 
         private IEnumerator Watchdog()
         {
-            yield return new WaitForSecondsRealtime(300f);
+            yield return new WaitForSecondsRealtime(720f);
             Log("FAIL watchdog: test took over 300 s");
             Finish();
         }

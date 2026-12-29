@@ -74,6 +74,32 @@ namespace DeliveryDriver.Track
             pickups = GetComponentsInChildren<PackagePickup>(true);
             houses = GetComponentsInChildren<DeliveryTarget>(true);
             parcels = GetComponentsInChildren<MysteryParcel>(true);
+
+            // Obstacle archetype colours: remember each obstacle renderer's authored (shared) material once.
+            var list = new List<Renderer>();
+            foreach (var o in obstacles) list.AddRange(o.GetComponentsInChildren<Renderer>(true));
+            obstacleRenderers = list.ToArray();
+            obstacleMaterials = new Material[obstacleRenderers.Length];
+            for (int i = 0; i < obstacleRenderers.Length; i++) obstacleMaterials[i] = obstacleRenderers[i].sharedMaterial;
+        }
+
+        private Renderer[] obstacleRenderers;
+        private Material[] obstacleMaterials;
+
+        /// <summary>
+        /// Every recycle: obstacle renderers go back to their authored shared archetype material with no
+        /// per-renderer overrides, so a tint/flash from a previous trip down the road never leaks into
+        /// the next placement (and shared materials keep batching).
+        /// </summary>
+        private void ResetObstacleLooks()
+        {
+            for (int i = 0; i < obstacleRenderers.Length; i++)
+            {
+                var r = obstacleRenderers[i];
+                if (r == null) continue;
+                if (r.sharedMaterial != obstacleMaterials[i]) r.sharedMaterial = obstacleMaterials[i];
+                if (r.HasPropertyBlock()) r.SetPropertyBlock(null);
+            }
         }
 
         private static void HideAll(Transform[] slots)
@@ -86,6 +112,7 @@ namespace DeliveryDriver.Track
         {
             Cache();
             foreach (var b in barriers) b.ResetBarrier();
+            ResetObstacleLooks();
             // Plain hazards a power-up shattered last time round come back (gated ones: ApplyGating).
             foreach (var o in obstacles)
             {
@@ -258,12 +285,47 @@ namespace DeliveryDriver.Track
                 return top;
             }
 
+            // Kickers: a KickerObstacle is passable (forced action, like a punch) only in lanes with a kicker in front.
+            var kickers = new List<Bounds>();
             var pieces = new List<(Bounds b, LaneClear kind)>();
             var walls = new List<Bounds>();
+            var airRows = new List<(float z, float seconds)>();
+            var lipRows = new List<float>();
+            var targetRows = new List<float>();
+            foreach (var k in GetComponentsInChildren<SnowboardRamp>(true))
+            {
+                if (!k.TryGetComponent(out Collider kc) || !ColliderBounds(kc, toLocal, out var kb)) continue;
+                kickers.Add(kb);
+                // Its lip is a row of its own (all lanes open): you're in the air after it, so the next row waits
+                // for the landing (flight ~1 s + 0.2 s per metre of launch, generous for floaty Zero-G).
+                var lip = new Bounds(new Vector3(kb.center.x, kb.max.y * 0.5f, kb.max.z - 0.1f), new Vector3(kb.size.x, kb.max.y, 0.2f));
+                pieces.Add((lip, LaneClear.Open));
+                float h = k.LaunchHeight > 0f ? k.LaunchHeight : 5f;
+                airRows.Add((lip.center.z, 1f + 0.2f * h));
+                lipRows.Add(lip.center.z);
+            }
             foreach (var o in obstacles)
             {
                 var col = o.GetComponent<Collider>();
                 if (col == null || col.isTrigger || !ColliderBounds(col, toLocal, out var b)) continue;
+                if (o is KickerObstacle)
+                {
+                    // One row at its front face: kicker lanes = Punch (fly over / onto it), other lanes it covers = wall.
+                    var face = new Bounds(new Vector3(b.center.x, b.center.y, b.min.z + 0.3f), new Vector3(b.size.x, b.size.y, 0.6f));
+                    for (int lane = -1; lane <= 1; lane++)
+                    {
+                        float cx = lane * laneWidth;
+                        if (b.max.x <= cx - 0.9f || b.min.x >= cx + 0.9f) continue;
+                        bool kicked = false;
+                        foreach (var kb in kickers)
+                            if (kb.min.x <= cx && kb.max.x >= cx && kb.max.z <= b.min.z && kb.max.z > b.min.z - 20f) kicked = true;
+                        var laneFace = new Bounds(new Vector3(cx, face.center.y, face.center.z), new Vector3(0.2f, face.size.y, face.size.z));
+                        pieces.Add((laneFace, kicked ? LaneClear.Punch : LaneClear.Dodge));
+                    }
+                    airRows.Add((face.center.z, ((KickerObstacle)o).IsRoof ? 1.5f : 2.1f));   // Landing room after it.
+                    targetRows.Add(face.center.z);
+                    continue;
+                }
                 if (o is MovingHazard mh)
                 {
                     // Oncoming: its lane is closed for everything it will sweep, and where it stops is a row.
@@ -300,6 +362,14 @@ namespace DeliveryDriver.Track
             foreach (var w in walls)
                 foreach (var r in rows)
                     if (w.max.z > r.front && w.min.z < r.back) MarkLanes(r, w, LaneClear.Dodge, laneWidth);
+            foreach (var (z, s) in airRows)
+                foreach (var r in rows)
+                    if (z >= r.front - 0.01f && z <= r.back + 0.01f) r.airSeconds = Mathf.Max(r.airSeconds, s);
+            foreach (var r in rows)
+            {
+                foreach (float z in lipRows) if (z >= r.front - 0.01f && z <= r.back + 0.01f) r.launches = true;
+                foreach (float z in targetRows) if (z >= r.front - 0.01f && z <= r.back + 0.01f) r.kickerTarget = true;
+            }
         }
 
         private static void MarkLanes(ObstacleRow row, Bounds b, LaneClear kind, float laneWidth)

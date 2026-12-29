@@ -104,6 +104,25 @@ namespace DeliveryDriver.Track
         public void SetChunkPool(TrackSegment[] pool) => activePool = pool != null && pool.Length > 0 ? pool : null;
         public IReadOnlyList<TrackSegment> ActivePool => activePool ?? segmentPrefabs;
 
+        private TrackSegment[] introChunks;
+        private readonly Queue<TrackSegment> introQueue = new Queue<TrackSegment>();
+
+        /// <summary>
+        /// The map's opening chunks (TrackTheme.introChunks): laid in order right after the start road on a
+        /// Rebuild, or next in line when you switch to this map mid-run. Null = none.
+        /// </summary>
+        public void SetIntroChunks(TrackSegment[] chunks)
+        {
+            introChunks = chunks;
+            QueueIntro();
+        }
+
+        private void QueueIntro()
+        {
+            introQueue.Clear();
+            if (introChunks != null) foreach (var c in introChunks) if (c != null) introQueue.Enqueue(c);
+        }
+
         /// <summary>DifficultyRamp hook: t = 0 (no tightening) .. 1 (reaction time at the floor).</summary>
         public void SetReactionTightening(float t, float floorSeconds)
         {
@@ -130,8 +149,9 @@ namespace DeliveryDriver.Track
         public float RequiredGap(ObstacleRow prev, ObstacleRow next, float speed)
         {
             if (prev == null || next == null) return 0f;
+            if (prev.launches && next.kickerTarget) return 0f;   // Never pull a wall / roof away from its kicker.
             bool recovery = prev.IsForcedAction && !next.IsAlignedAfter(prev);
-            return Mathf.Max(0f, speed) * (recovery ? PostActionRecoveryTime : MinReactionTime);
+            return Mathf.Max(0f, speed) * Mathf.Max(prev.airSeconds, recovery ? PostActionRecoveryTime : MinReactionTime);
         }
 
         /// <summary>A chunk was laid on the track (after its OnSpawned reset).</summary>
@@ -187,7 +207,7 @@ namespace DeliveryDriver.Track
                 if (active[i].EndZ < behindZ) Recycle(i);
 
             // Keep the road built ahead.
-            while (nextStartZ < player.transform.position.z + spawnAheadDistance) SpawnNext();
+            FillAhead(player.transform.position.z);
 
             if (player.transform.position.z > originShiftThreshold) ShiftOrigin(player.transform.position.z);
         }
@@ -210,7 +230,30 @@ namespace DeliveryDriver.Track
             float len = startSegment != null ? startSegment.ChunkLength : 40f;
             nextStartZ = Mathf.Floor(pz / len) * len - len;   // One chunk behind the player.
             for (int i = 0; i < startSegmentCount && startSegment != null; i++) Place(startSegment);
-            while (nextStartZ < pz + spawnAheadDistance) SpawnNext();
+            QueueIntro();   // A fresh track opens with the map's intro chunks.
+            FillAhead(pz);
+        }
+
+        /// <summary>
+        /// Lays chunks until the road reaches spawnAheadDistance past z. Capped, so a chunk that somehow
+        /// adds no length (or a bad position) can never freeze the game: it logs the state instead.
+        /// </summary>
+        private void FillAhead(float z)
+        {
+            for (int guard = 0; nextStartZ < z + spawnAheadDistance; guard++)
+            {
+                if (guard >= 64 || float.IsNaN(nextStartZ) || float.IsInfinity(z))
+                {
+                    var last = active.Count > 0 ? active[active.Count - 1] : null;
+                    Debug.LogError($"[SegmentSpawner] FillAhead stopped after {guard} chunks: nextStartZ {nextStartZ}, player z {z}, " +
+                                   $"last chunk {(last != null ? $"{last.name} start {last.StartZ} length {last.Length}" : "-")}");
+                    if (!float.IsNaN(z) && !float.IsInfinity(z)) nextStartZ = z + spawnAheadDistance;   // Skip ahead; never spin.
+                    return;
+                }
+                float before = nextStartZ;
+                SpawnNext();
+                if (nextStartZ <= before) nextStartZ = before + 40f;   // A zero-length chunk still moves the road on.
+            }
         }
 
         /// <summary>New map rules + road colour for every chunk on the track and every future one.</summary>
@@ -249,7 +292,7 @@ namespace DeliveryDriver.Track
             }
             RecomputeLastRow();
             Place(prefab);
-            while (nextStartZ < player.transform.position.z + spawnAheadDistance) SpawnNext();
+            FillAhead(player.transform.position.z);
             return true;
         }
 
@@ -269,6 +312,7 @@ namespace DeliveryDriver.Track
         {
             if (debugForced != null) return debugForced;
             if (debugCycle && segmentPrefabs.Length > 0) return segmentPrefabs[debugCycleIndex++ % segmentPrefabs.Length];
+            if (introQueue.Count > 0) return introQueue.Dequeue();   // The map's opening chunks first.
 
             float d = player != null ? player.Distance : 0f;
             Vector3 w = d >= hardFromDistance ? hardPhaseWeights : d >= mediumFromDistance ? mediumPhaseWeights : new Vector3(1f, 0f, 0f);

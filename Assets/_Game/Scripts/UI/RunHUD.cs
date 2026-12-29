@@ -38,19 +38,41 @@ namespace DeliveryDriver.UI
         [SerializeField] private Button menuButton;
         [SerializeField] private SettingsPanel settings;
 
+        [Header("Readability")]
+        [Tooltip("Dark translucent panel sized to the top-center order text (hidden when there's no text).")]
+        [SerializeField] private RectTransform orderBacking;
+        [Tooltip("Dark translucent panel behind Tips / Distance / Score.")]
+        [SerializeField] private RectTransform statsBacking;
+        [SerializeField] private Vector2 backingPadding = new Vector2(18f, 8f);
+        [Tooltip("While the F1 debug box is showing, the order text moves down to sit this far below it.")]
+        [SerializeField, Min(0f)] private float debugBoxGap = 12f;
+
+        [Header("Tips pulse")]
+        [Tooltip("TIPS grows by this fraction and flashes this colour each time money comes in.")]
+        [SerializeField, Range(0f, 1f)] private float tipsPulseScale = 0.3f;
+        [SerializeField] private Color tipsPulseColor = new Color(0.45f, 1f, 0.45f);
+        private float tipsPulse;
+        private Color tipsBaseColor;
+
         [Header("Banners")]
         [SerializeField] private Color powerUpColor = new Color(1f, 0.85f, 0.2f);
-        [SerializeField] private Color missColor = new Color(1f, 0.35f, 0.3f);
         [SerializeField, Min(0.2f)] private float bannerSeconds = 1.6f;
 
         private PlayerController player;
         private DeliveryCarrier carrier;
         private PowerUpManager powerUps;
-        private float bannerUntil = -1f, lastMissSeen = -1f;
+        private float bannerUntil = -1f;
         private int shownTips = -1, shownDistance = -1, shownScore = -1;
+
+        private GreyboxDebugHud debugHud;
+        private Canvas canvas;
+        private float orderBaseY;
 
         private void Awake()
         {
+            canvas = GetComponentInParent<Canvas>();
+            debugHud = FindAnyObjectByType<GreyboxDebugHud>();   // Once, not per frame.
+            if (orderText != null) orderBaseY = orderText.rectTransform.anchoredPosition.y;
             if (flow == null) return;
             player = flow.Player;
             if (player != null)
@@ -110,6 +132,47 @@ namespace DeliveryDriver.UI
             bannerUntil = Time.time + bannerSeconds;
         }
 
+        /// <summary>Order text clear of the debug box, and the dark panels sized to the text (after Update set it).</summary>
+        private void LateUpdate()
+        {
+            if (hudRoot == null || !hudRoot.activeSelf) return;
+            Vector2 pad = backingPadding;
+
+            if (orderText != null)
+            {
+                var ort = orderText.rectTransform;
+                float y = orderBaseY;
+                if (debugHud != null && debugHud.StatsShowing)
+                {
+                    float scale = canvas != null && canvas.scaleFactor > 0f ? canvas.scaleFactor : 1f;
+                    y = Mathf.Min(orderBaseY, -(GreyboxDebugHud.StatsRect.yMax / scale + debugBoxGap));   // IMGUI is in screen pixels.
+                }
+                ort.anchoredPosition = new Vector2(ort.anchoredPosition.x, y);
+
+                if (orderBacking != null)
+                {
+                    bool show = !string.IsNullOrEmpty(orderText.text);
+                    if (orderBacking.gameObject.activeSelf != show) orderBacking.gameObject.SetActive(show);
+                    if (show)
+                    {
+                        Vector2 size = orderText.GetPreferredValues(orderText.text, ort.rect.width, 0f);
+                        orderBacking.sizeDelta = new Vector2(Mathf.Min(size.x, ort.rect.width) + pad.x * 2f, size.y + pad.y * 2f);
+                        orderBacking.anchoredPosition = new Vector2(ort.anchoredPosition.x, y + pad.y);
+                    }
+                }
+            }
+
+            if (statsBacking != null && tipsText != null && distanceText != null)
+            {
+                float w = Mathf.Max(tipsText.preferredWidth, distanceText.preferredWidth, scoreText != null ? scoreText.preferredWidth : 0f);
+                var top = tipsText.rectTransform;
+                var bottom = (scoreText != null ? scoreText : distanceText).rectTransform;
+                float height = (top.anchoredPosition.y) - (bottom.anchoredPosition.y - bottom.rect.height);
+                statsBacking.anchoredPosition = new Vector2(top.anchoredPosition.x + pad.x, top.anchoredPosition.y + pad.y);
+                statsBacking.sizeDelta = new Vector2(w + pad.x * 2f, height + pad.y * 2f);
+            }
+        }
+
         private void Update()
         {
             if (player == null || hudRoot == null || !hudRoot.activeSelf) return;
@@ -117,9 +180,24 @@ namespace DeliveryDriver.UI
             // Numbers only rebuild their strings when they change (no per-frame garbage).
             if (carrier != null)
             {
-                if (carrier.deliveredTips != shownTips) { shownTips = carrier.deliveredTips; tipsText.text = $"TIPS  <b>{shownTips}</b>"; }
+                if (carrier.deliveredTips != shownTips)
+                {
+                    if (shownTips >= 0 && carrier.deliveredTips > shownTips) tipsPulse = 1f;   // Money came in: pulse the counter.
+                    shownTips = carrier.deliveredTips;
+                    tipsText.text = $"TIPS  <b>{shownTips}</b>";
+                }
                 if (carrier.score != shownScore) { shownScore = carrier.score; if (scoreText != null) scoreText.text = $"Score {shownScore}"; }
             }
+            // TIPS pulse: swells and flashes green, settling back over ~0.35 s.
+            if (tipsText != null)
+            {
+                if (tipsBaseColor.a <= 0f) tipsBaseColor = tipsText.color;
+                tipsPulse = Mathf.MoveTowards(tipsPulse, 0f, Time.unscaledDeltaTime / 0.35f);
+                float e = tipsPulse * tipsPulse;
+                tipsText.rectTransform.localScale = Vector3.one * (1f + tipsPulseScale * e);
+                tipsText.color = Color.Lerp(tipsBaseColor, tipsPulseColor, e);
+            }
+
             int d = Mathf.FloorToInt(player.Distance);
             if (d != shownDistance) { shownDistance = d; distanceText.text = $"{d} m"; }
 
@@ -132,11 +210,6 @@ namespace DeliveryDriver.UI
                 powerUpText.text = active.Length > 0 ? "<size=70%>POWER-UPS</size>\n" + active : "";
             }
 
-            if (director != null && director.LastMissTime > lastMissSeen && Time.time - director.LastMissTime < 0.1f)
-            {
-                lastMissSeen = director.LastMissTime;
-                Banner($"MISSED DELIVERY\n<size=60%>{director.LastMissReason}</size>", missColor);
-            }
             if (bannerText != null && bannerText.gameObject.activeSelf && Time.time > bannerUntil)
                 bannerText.gameObject.SetActive(false);
         }
