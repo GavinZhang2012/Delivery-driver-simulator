@@ -35,7 +35,7 @@ namespace DeliveryDriver.Player
         [Tooltip("Hard cap. Speed never goes above this.")]
         [SerializeField, Min(0f)] private float maxSpeed = 30f;
         [Tooltip("Seconds of running to go from start speed to the cap.")]
-        [SerializeField, Min(1f)] private float speedRampDuration = 150f;
+        [SerializeField, Min(1f)] private float speedRampDuration = 300f;
         [Tooltip("Shape of the ramp. X = 0..1 of ramp time, Y = 0..1 from start to max speed.")]
         [SerializeField] private AnimationCurve speedCurve = new AnimationCurve(new Keyframe(0f, 0f, 0f, 1.7f), new Keyframe(1f, 1f, 0f, 0f));
         [SerializeField] private bool startRunningOnAwake = true;
@@ -150,7 +150,26 @@ namespace DeliveryDriver.Player
         public float SpeedMultiplier { get; set; } = 1f;
         /// <summary>Hover this high above the road (0 = off: normal gravity, jumps and slides).</summary>
         public float LiftHeight { get; set; }
-        public bool IsLifted => LiftHeight > 0f;
+        public bool IsLifted => LiftHeight > 0f || AbilityLiftHeight > 0f;
+
+        // ---------------------------------------------------------------- map-ability hooks (MapAbilities; separate from power-ups)
+        /// <summary>x Forward speed from the map's E ability (snowboard, rocket). Multiplies with SpeedMultiplier.</summary>
+        public float AbilitySpeedMultiplier { get; set; } = 1f;
+        /// <summary>Hover height from the map's E ability (rocket). The higher of this and LiftHeight is used.</summary>
+        public float AbilityLiftHeight { get; set; }
+        private float EffLiftHeight => Mathf.Max(LiftHeight, AbilityLiftHeight);
+
+        /// <summary>Throw the driver up so the arc peaks about `height` metres higher (snowboard ramps).</summary>
+        public void LaunchToHeight(float height)
+        {
+            if (IsCrashed || IsLifted) return;
+            if (IsSliding) EndSlide();
+            verticalVelocity = Mathf.Sqrt(2f * RiseGravity * Mathf.Max(0.1f, height));
+            jumpedSinceGrounded = true;
+            fastFalling = false;
+            jumpRequestTime = -99f;
+            IsGrounded = false;
+        }
 
         // ---------------------------------------------------------------- internals
         private const float GroundedStickVelocity = -2f;
@@ -290,7 +309,7 @@ namespace DeliveryDriver.Player
         {
             if (!IsRunning) return;
             RunTime += dt;
-            ForwardSpeed = BaseSpeed * Mathf.Max(0f, SpeedMultiplier);
+            ForwardSpeed = BaseSpeed * Mathf.Max(0f, SpeedMultiplier) * Mathf.Max(0f, AbilitySpeedMultiplier);
             Distance += ForwardSpeed * dt;
         }
 
@@ -460,7 +479,7 @@ namespace DeliveryDriver.Player
             if (IsSliding) EndSlide();
             float ahead = ForwardSpeed * 0.35f;
             float road = Mathf.Max(RoadHeightAt(0f), RoadHeightAt(ahead));
-            float target = road + LiftHeight;
+            float target = road + EffLiftHeight;
             verticalVelocity = Mathf.Clamp((target - transform.position.y) * liftResponse, -liftMaxRise * 0.6f, liftMaxRise);
         }
 

@@ -98,6 +98,12 @@ namespace DeliveryDriver.Track
         /// <summary>0..1: chance a breather chunk (no obstacles) is re-rolled into one with obstacles.</summary>
         public float ObstacleDensityBias { get; set; }
 
+        private TrackSegment[] activePool;   // The current map's chunks (null = segmentPrefabs).
+
+        /// <summary>Chunks the random picker uses from now on (the map's pool). Null/empty = every chunk prefab.</summary>
+        public void SetChunkPool(TrackSegment[] pool) => activePool = pool != null && pool.Length > 0 ? pool : null;
+        public IReadOnlyList<TrackSegment> ActivePool => activePool ?? segmentPrefabs;
+
         /// <summary>DifficultyRamp hook: t = 0 (no tightening) .. 1 (reaction time at the floor).</summary>
         public void SetReactionTightening(float t, float floorSeconds)
         {
@@ -271,10 +277,11 @@ namespace DeliveryDriver.Track
             // Roll a difficulty, then pick a chunk of it (falling back to easier ones if none exist).
             float roll = Random.value * Mathf.Max(0.0001f, w.x + w.y + w.z);
             SegmentDifficulty want = roll < w.x ? SegmentDifficulty.Easy : roll < w.x + w.y ? SegmentDifficulty.Medium : SegmentDifficulty.Hard;
+            var pool = ActivePool;
             for (int diff = (int)want; diff >= 0; diff--)
             {
                 candidates.Clear();
-                foreach (var p in segmentPrefabs)
+                foreach (var p in pool)
                     if (p != null && (int)p.Difficulty == diff && p != lastPrefab) candidates.Add(p);
                 if (candidates.Count == 0) continue;
                 var pick = candidates[Random.Range(0, candidates.Count)];
@@ -287,9 +294,9 @@ namespace DeliveryDriver.Track
                 return pick;
             }
 
-            // Nothing matched: any chunk that isn't a repeat.
+            // Nothing matched: any chunk of this map that isn't a repeat.
             candidates.Clear();
-            foreach (var p in segmentPrefabs) if (p != null && p != lastPrefab) candidates.Add(p);
+            foreach (var p in pool) if (p != null && p != lastPrefab) candidates.Add(p);
             return candidates.Count > 0 ? candidates[Random.Range(0, candidates.Count)] : (lastPrefab ?? startSegment);
         }
 

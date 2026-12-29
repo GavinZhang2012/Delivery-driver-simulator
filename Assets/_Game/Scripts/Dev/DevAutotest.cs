@@ -83,6 +83,10 @@ namespace DeliveryDriver.Dev
             yield return DeliveryTest();
             var popups = FindAnyObjectByType<DeliveryDriver.UI.TipPopups>();
             Log($"tip popups: {(popups != null ? $"last '{popups.LastText}', live now {popups.LiveCount}" : "MISSING")}");
+            var feed = FindAnyObjectByType<DeliveryDriver.UI.TipFeed>();
+            Log($"tip feed: {(feed != null ? $"last '{feed.LastText}', lines showing {feed.LineCount}" : "MISSING")}");
+            Shot("tip_feed");
+            yield return null;
             yield return ChoiceTunnelTest();
             yield return SpeedLockTest();
             run.ApplyTheme(0);
@@ -91,6 +95,8 @@ namespace DeliveryDriver.Dev
             run.ApplyTheme(0);
             yield return PowerUpTest();
             yield return RowSpacingTest();
+            yield return MapPoolTest();
+            yield return AbilityTest();
             run.ApplyTheme(0);
             yield return RampTest();
             yield return SideHitTest();
@@ -157,6 +163,136 @@ namespace DeliveryDriver.Dev
             spawner.DebugForce(Chunk("Easy_OpenRoad"));
             spawner.Rebuild();
             yield return new WaitForSeconds(0.5f);
+        }
+
+        /// <summary>E abilities: cars drive at you (Main Street), snowboard + kickers (Frostbite), rocket (Zero-G).</summary>
+        private IEnumerator AbilityTest()
+        {
+            var ab = player.GetComponent<MapAbilities>();
+            if (ab == null) { Log("abilities: FAIL no MapAbilities on the player"); yield break; }
+            if (player.IsCrashed) { player.Respawn(new Vector3(0f, 0.05f, player.transform.position.z + 2f), 0); player.BeginRun(); }
+            player.SpeedLock = 18f;
+
+            // Cars: the middle lane of Easy_Traffic, dodge left once it starts driving.
+            run.ApplyTheme(0);
+            bool punchToggled = ab.Toggle();
+            spawner.DebugForce(Chunk("Easy_Traffic"));
+            spawner.Rebuild();
+            yield return null;
+            MovingHazard car = null;
+            foreach (var seg in spawner.ActiveSegments)
+                if (seg.StartZ > player.transform.position.z + 10f) { foreach (var h in seg.GetComponentsInChildren<MovingHazard>()) if (h.name == "Car") { car = h; break; } if (car != null) break; }
+            float carZ0 = car != null ? car.transform.localPosition.z : 0f;
+            bool shot = false;
+            float t0 = Time.time;
+            while (car != null && car.transform.position.z > player.transform.position.z - 3f && Time.time - t0 < 6f && !player.IsCrashed)
+            {
+                if (car.IsDriving && player.CurrentLane == 0) player.RequestLaneChange(-1);
+                if (!shot && car.IsDriving && car.transform.position.z - player.transform.position.z < 20f) { Shot("ability_car"); shot = true; }
+                yield return null;
+            }
+            Log($"cars: E on Main Street toggles nothing extra {!punchToggled}; car found {car != null}, drove {(car != null ? carZ0 - car.transform.localPosition.z : 0f):0.0} m toward you, dodged without crashing {!player.IsCrashed}");
+            if (player.IsCrashed) yield break;
+            while (player.CurrentLane != 0) { player.RequestLaneChange(-player.CurrentLane); yield return null; }
+
+            // Snowboard over Easy_Kicker.
+            run.ApplyTheme(1);
+            spawner.DebugForce(Chunk("Easy_Kicker"));
+            spawner.Rebuild();
+            yield return null;
+            float base0 = player.BaseSpeed;
+            ab.Toggle();
+            float maxRise = 0f, groundY = player.LastGroundY, maxMult = 1f;
+            int launches0 = ab.RampLaunches;
+            shot = false;
+            for (float t = 0f; t < 4f && !player.IsCrashed; t += Time.deltaTime)
+            {
+                maxRise = Mathf.Max(maxRise, player.transform.position.y - groundY);
+                maxMult = Mathf.Max(maxMult, player.ForwardSpeed / Mathf.Max(0.1f, player.BaseSpeed));
+                if (!shot && ab.RampLaunches > launches0 && t > 0.2f && player.transform.position.y - groundY > 3f) { Shot("ability_snowboard"); shot = true; }
+                yield return null;
+            }
+            Log($"snowboard: on {ab.OnSnowboard}, speed x{maxMult:0.00} (base {base0:0.0}), kicker launches {ab.RampLaunches - launches0}, highest {maxRise:0.0} m above the road, crashed {player.IsCrashed}");
+            if (player.IsCrashed) yield break;
+            ab.Toggle();
+            yield return new WaitForSeconds(1.2f);
+            Log($"snowboard off: on {ab.OnSnowboard}, ability speed x{player.AbilitySpeedMultiplier:0.00}");
+            run.ApplyTheme(1);
+            ab.SetSnowboard(true);
+            run.ApplyTheme(0);
+            yield return null;
+            Log($"snowboard after switching to Main Street: on {ab.OnSnowboard} (expect False)");
+
+            // Rocket over Hard_Asteroids (blocks in every lane).
+            run.ApplyTheme(2);
+            spawner.DebugForce(Chunk("Hard_Asteroids"));
+            spawner.Rebuild();
+            yield return null;
+            ab.Toggle();
+            float maxY = 0f, peakMult = 1f, travelled = 0f, lastZ = player.transform.position.z;
+            shot = false;
+            while (travelled < 250f && !player.IsCrashed)
+            {
+                maxY = Mathf.Max(maxY, player.transform.position.y);
+                peakMult = Mathf.Max(peakMult, player.ForwardSpeed / Mathf.Max(0.1f, player.BaseSpeed));
+                float dz = player.transform.position.z - lastZ; if (dz > 0f) travelled += dz; lastZ = player.transform.position.z;
+                if (!shot && travelled > 80f) { Shot("ability_rocket"); shot = true; }
+                yield return null;
+            }
+            Log($"rocket: on {ab.RocketOn}, speed x{peakMult:0.00} ({player.ForwardSpeed:0.0} m/s), flying height {maxY:0.0} m, 250 m over asteroids, crashed {player.IsCrashed}");
+            if (player.IsCrashed) yield break;
+            spawner.DebugForce(Chunk("Easy_OpenRoad"));   // The bot doesn't steer after landing.
+            spawner.Rebuild();
+            yield return null;
+            ab.Toggle();
+            yield return new WaitUntil(() => player.IsCrashed || player.IsGrounded);
+            yield return new WaitForSeconds(1.5f);
+            Log($"rocket off: on {ab.RocketOn}, landed {player.IsGrounded}, crashed {player.IsCrashed}, ability speed x{player.AbilitySpeedMultiplier:0.00}, lift {player.AbilityLiftHeight:0.0}");
+
+            player.SpeedLock = 0f;
+            ab.StopAll();
+            run.ApplyTheme(0);
+            spawner.DebugForce(Chunk("Easy_OpenRoad"));
+            spawner.Rebuild();
+            yield return new WaitForSeconds(0.3f);
+            if (player.IsCrashed) { player.Respawn(new Vector3(0f, 0.05f, player.transform.position.z + 2f), 0); player.BeginRun(); }
+        }
+
+        /// <summary>Each map lays only its own chunks (random picker, several rebuilds per map).</summary>
+        private IEnumerator MapPoolTest()
+        {
+            var start = Chunk("Easy_OpenRoad");
+            var seenBy = new Dictionary<string, HashSet<int>>();
+            for (int i = 0; i < run.Themes.Length; i++)
+            {
+                run.ApplyTheme(i);
+                spawner.DebugForce(null);
+                int laid = 0, foreign = 0;
+                var names = new HashSet<string>();
+                for (int k = 0; k < 6; k++)
+                {
+                    spawner.Rebuild();
+                    yield return null;
+                    var pool = new List<TrackSegment>(spawner.ActivePool);
+                    foreach (var seg in spawner.ActiveSegments)
+                    {
+                        if (seg.SourcePrefab == start && !pool.Contains(start)) continue;   // The safe start road.
+                        laid++;
+                        names.Add(seg.name);
+                        if (!pool.Contains(seg.SourcePrefab)) foreign++;
+                        if (!seenBy.TryGetValue(seg.name, out var set)) seenBy[seg.name] = set = new HashSet<int>();
+                        set.Add(i);
+                    }
+                }
+                Log($"map pool {run.Themes[i].displayName}: {spawner.ActivePool.Count} chunks in its pool, laid {laid} ({names.Count} different), from other maps {foreign}");
+            }
+            int shared = 0;
+            foreach (var kv in seenBy) if (kv.Key != "Easy_OpenRoad" && kv.Value.Count > 1) shared++;
+            Log($"map pools: {shared} chunk(s) appeared on more than one map (expect 0)");
+            run.ApplyTheme(0);
+            spawner.DebugForce(Chunk("Easy_OpenRoad"));
+            spawner.Rebuild();
+            yield return new WaitForSeconds(0.3f);
         }
 
         /// <summary>Distance ramp: speed, reaction tightening, density, and Espresso on top of the ramped speed.</summary>

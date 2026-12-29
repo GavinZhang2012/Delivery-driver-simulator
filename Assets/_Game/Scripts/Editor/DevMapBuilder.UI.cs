@@ -190,6 +190,20 @@ namespace DeliveryDriver.EditorTools
             return comp;
         }
 
+        // ------------------------------------------------------------------ +$N side feed
+
+        private static void BuildTipFeed(Transform hudRoot)
+        {
+            // Right edge, a little above the middle: below the TIPS / power-up block, clear of the road.
+            var feed = Rect(hudRoot, "TipFeed", new Vector2(1f, 0.5f), new Vector2(-40, -40), new Vector2(360, 300));
+            var comp = feed.gameObject.AddComponent<TipFeed>();
+            var template = Text(feed, "TipFeedTemplate", "+$1", 44, TextAlignmentOptions.Right, new Color(0.45f, 1f, 0.45f), new Vector2(1f, 1f), Vector2.zero, new Vector2(360, 50));
+            template.fontStyle = FontStyles.Bold;
+            Shadow(template);
+            template.gameObject.SetActive(false);
+            Set(comp, "template", template);
+        }
+
         // ------------------------------------------------------------------ +$ popups
 
         private static void BuildTipPopups(Transform hudRoot)
@@ -225,6 +239,7 @@ namespace DeliveryDriver.EditorTools
             var pause = Button(hudRoot, "PauseButton", "II", new Vector2(1, 1), new Vector2(-24, -24), new Vector2(68, 68), 30,
                 new Color(0.2f, 0.2f, 0.22f, 0.55f));
             BuildTipPopups(hudRoot);
+            BuildTipFeed(hudRoot);
 
             // Pause panel: dim the road, a small box in the middle.
             var panel = Dim(hud, "PausePanel", new Color(0f, 0f, 0f, 0.55f));

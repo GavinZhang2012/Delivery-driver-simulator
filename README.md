@@ -25,9 +25,9 @@ A satirical 3-lane endless runner in Unity 6000.7.1f1 with URP. You play a dead-
 There are no coins, Tips markers or item boxes on the road. Deliveries are the only collectible.
 
 `DeliveryDirector` (on the Track object) keeps the road busy:
-1. **Packages:** every chunk gets 2-3 brown packages, the first about 40 m into a run. That's roughly one package every 17 m. Running through one gives +10 score.
+1. **Packages:** every chunk gets 7-10 brown packages, the first about 40 m into a run: roughly one every 5 m, spread over all 3 lanes. Besides the hand-placed spots, the builder adds a package spot every 3 m in each lane wherever it's reachable (no obstacle in or over it, not in an oncoming van's path). Running through one gives +10 score.
 2. **Houses:** houses line both sides of the whole road, one every 8 m. Most are **red** and want nothing. Each package turns one house 1-3 chunks ahead **purple**, which is its address, so many orders are open at once. Once a house gets its package, it flashes and goes back to red.
-3. **Delivering:** pass the house in **any lane** with the package and it's thrown to the porch automatically (the lilac band across the road is the porch zone). The house flashes gold, then white; you get +1 tip and +50 score.
+3. **Delivering:** pass the house in **any lane** with the package and it's thrown to the porch automatically (its invisible porch zone covers the whole road; there's no marking on the ground). The house flashes gold, then white; you get +1 tip and +50 score. Every time your Tips go up, a green **+$N** slides into the feed on the right side of the screen (`TipFeed`; yellow with x2 during Double Tips), as well as the +$N that floats over the porch.
 4. **Missed delivery:** driving past a package, or past its house while still holding it, fails that order. The package is dropped, the missed count goes up, and a red banner says so. Score does not change.
 5. **Double packages:** about 1 in 4 spots (Double Chance) holds two boxes stacked together. Picking it up gives you both, and they go to one purple house; you throw both as you pass it. Each package of a double is worth **2×** (DeliveryCarrier > Double Multiplier): +20 each on pickup, +100 and 2 tips each on delivery. A double is worth 240 in all, against 120 for two singles. The HUD calls it "Next DOUBLE package" and shows the house as "x2", and you carry two stacked boxes.
 
@@ -83,7 +83,7 @@ The shop shows each upgrade's level, what it gives and the next price; Buy is gr
 
 `DifficultyRamp` (on DevRun) replaces the old time-based speed curve:
 
-- **Speed:** base speed = start speed (12) + **Speed Ramp Rate** (0.6 m/s per 100 m), capped at **Max Forward Speed** (30). So you hit the cap at about 3 km. Changes are smoothed (Max Speed Change Per Second), so switching maps or skipping in the Stage Tester never jolts.
+- **Speed:** base speed = start speed (12) + **Speed Ramp Rate** (0.3 m/s per 100 m), capped at **Max Forward Speed** (30). So you hit the cap at about 6 km (about 21 m/s at 3 km). Changes are smoothed (Max Speed Change Per Second), so switching maps or skipping in the Stage Tester never jolts.
 - **Reaction time:** the spawner's Min Reaction Time tightens from 0.45 s toward **Min Reaction Time Floor** (0.36 s) as speed approaches the cap, and never goes below the floor. The post-action recovery time (0.6 s) isn't tightened.
 - **Obstacle density:** each 100 m adds **Obstacle Density Ramp** (1.5%) to the chance that a breather chunk (no obstacles) is swapped for a chunk of the same difficulty with obstacles, up to **Obstacle Density Cap** (45%).
 - **Per map:** TrackTheme > Difficulty Ramp overrides the rate, cap, floor and density ramp (0 = use DifficultyRamp's value).
@@ -133,7 +133,7 @@ Assets/_Game/
   Scripts/Dev      DevAutotest (-ddtest), DevPlaythrough (-ddplay)
   Scripts/Editor   DevMapBuilder (+ .UI.cs: the GameUI canvas, + .Patterns.cs: the pattern chunks), DevMapAutoOpen, DevBuild, StageTesterWindow
 Assets/TextMesh Pro         TMP Essential Resources (font, shaders, settings)
-  Prefabs/DevChunks        22 chunk prefabs (Easy_*, Medium_*, Hard_*)
+  Prefabs/DevChunks        30 chunk prefabs (Easy_*, Medium_*, Hard_*), split into per-map pools
   ScriptableObjects/Themes the 3 TrackTheme assets
   Scenes/DevMap.unity
 ```
@@ -173,7 +173,7 @@ Assets/TextMesh Pro         TMP Essential Resources (font, shaders, settings)
 | two stacked brown boxes | double package (each worth 2×) |
 | yellow ? box | Priority Mystery Parcel (random power-up) |
 | red house | doesn't need a package (scenery) |
-| purple house | waiting for one of your packages; the lilac band across the road is its porch zone |
+| purple house | waiting for one of your packages (pass it in any lane) |
 | orange / cyan / indigo gates | Choice Tunnel to Main Street / Frostbite / Zero-G |
 
 ## How the Dev Map is wired
@@ -187,7 +187,7 @@ Delivery spots on `TrackSegment`: Package Slots (one `PackagePickup` each) and H
 | `Player` | CharacterController (h 1.8, r 0.4, step 0.35, slope 50), PlayerController | Visual Root = `VisualRoot`; Starting Theme = MainStreet; Ground Mask = Ground + Obstacle; Punch Mask = Obstacle |
 | `Player/VisualRoot` | Rigidbody (kinematic), BoxCollider (disabled), box meshes | becomes the flung body on a crash |
 | `Main Camera` | Camera (solid colour), ChaseCamera | Player |
-| `Track (SegmentSpawner)` | SegmentSpawner | Player, View Camera = Main Camera, Segment Prefabs = the 22 DevChunks, Start Segment = Easy_OpenRoad |
+| `Track (SegmentSpawner)` | SegmentSpawner | Player, View Camera = Main Camera, Segment Prefabs = all 30 DevChunks (each map uses its own TrackTheme > Chunk Pool), Start Segment = Easy_OpenRoad |
 | `DevRun` | DevRunManager, DifficultyRamp, GreyboxDebugHud, GameFlow | Player, Spawner, Camera, Themes = the 3 theme assets |
 
 Layers: 8 Ground, 9 Obstacle, 10 Player, 11 Pickup.
@@ -201,6 +201,32 @@ The `SegmentSpawner` makes sure consecutive obstacle rows are never closer than 
 - **Clamp:** when a chunk is laid (at the current speed), any row that's too close, including the first row against the previous chunk's last row, is pushed to `lastRowZ + required spacing`. The extra road goes in the gap before it, or in the chunk's flat entrance for its first row. Obstacles, houses, packages and ? boxes move with it; road, curbs, ramps, platforms and the truck stretch so everything stays connected. Which lanes are blocked, and how, never changes.
 - **Per map:** TrackTheme > Obstacle Row Spacing overrides both times (0 = use the spawner's).
 - **Effect on the current chunks:** at 18 m/s about 1 row pair in 4 needed pushing; at 30 m/s, the Gauntlet grows from 40 to about 53 m and the Truck to about 51 m. The `-ddtest` bot measures every row pair at both speeds.
+
+## Map abilities (E)
+
+E (also F / left click) does something different on each map (TrackTheme > Movement > Abilities). `MapAbilities` on the Player handles the snowboard and rocket, using their own PlayerController hooks (`AbilitySpeedMultiplier`, `AbilityLiftHeight`, `LaunchToHeight`) so they never fight the power-ups. Everything switches off on a crash or a map change.
+
+| Map | E does | Details |
+|---|---|---|
+| Main Street | **Punch** | Breaks the full-width barriers. The map also has **cars**: big orange boxes that drive at you (`Car` = MovingHazard, 10 m/s) in Easy_Traffic, Medium_TwoWayTraffic, Hard_Gridlock |
+| Frostbite | **Snowboard** (toggle) | A green board under your feet, x1.2 speed. Leaving the lip of a **cyan kicker** (`SnowboardRamp`) on the board launches you ~5 m up (6.5 m on Hard_BigAir). On foot a kicker is just a ramp. Chunks: Easy_Kicker, Medium_DoubleKicker, Hard_BigAir |
+| Zero-G | **Rocket** (toggle) | x1.8 speed, flies 5.4 m above the road (over every obstacle; no ground packages up there). Switching it off gives 1.5 s of invincibility while you drop back down |
+
+Tuning: Player > MapAbilities (speeds, launch height, rocket height, grace).
+
+## Each map has its own chunks
+
+Every TrackTheme has a **Chunk Pool** (TrackTheme > Chunks). The spawner only picks from the current map's pool, still by difficulty tier. The Dev Map profile (no theme) uses every chunk. No chunk is shared between maps; only the safe start road (Easy_OpenRoad, also part of Main Street) opens every run.
+
+| Map | Style | Chunks |
+|---|---|---|
+| Main Street (12) | city traffic and punching | OpenRoad, Hurdles, DuckSigns, DeliveryStretch / Slalom, Overpass, OncomingAlley, **PunchAlley** / PunchWall, Truck, OncomingDouble, **RushHour** |
+| Frostbite (10) | straight-line jump and slide rhythms, few lane changes (steering is slippery) | **IceRink**, JumpSlide, PorchParade, Squeeze / JumpSlideRhythm, **SnowDrifts**, Squeeze / RhythmMix, SqueezeGauntlet, **Icefall** |
+| Zero-G (9) | air time: weaves, launch ramps, high bridges | Weave, **LaunchPads**, **Moonwalk** / SlalomWeave, **SkyBridge**, Hill / SlalomZigzag, **Asteroids**, Gauntlet |
+
+(Easy / Medium / Hard separated by slashes; **bold** = made for that map, in `DevMapBuilder.Maps.cs`. The pools are assigned there too, in `MapPools`.)
+
+Every chunk is still passable on every map: switching maps mid-run (Choice Tunnel, 1/2/3) keeps the ~260 m already laid, and only new chunks come from the new map's pool. The `-ddplay` bot drives all 30 chunks on all 3 maps, and `-ddtest` checks that each map only lays its own.
 
 ## Pattern chunks
 

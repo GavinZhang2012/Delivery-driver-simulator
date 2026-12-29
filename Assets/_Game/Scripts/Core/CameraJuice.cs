@@ -90,6 +90,7 @@ namespace DeliveryDriver.Core
             float n = Mathf.InverseLerp(player.StartSpeed, fovTopSpeed, player.BaseSpeed);
             float target = Mathf.Lerp(minFov, maxFov, n);
             if (powerUps != null && powerUps.IsActive(PowerUpType.EspressoOverdrive)) target += espressoFovPunch;
+            target += espressoFovPunch * Mathf.Clamp01(player.AbilitySpeedMultiplier - 1f);   // Rocket (x1.8): full punch; snowboard: a little.
             if (dt > 0f) fov = Mathf.SmoothDamp(fov, target, ref fovVel, fovSmoothTime, Mathf.Infinity, dt);
             cam.fieldOfView = fov;
 

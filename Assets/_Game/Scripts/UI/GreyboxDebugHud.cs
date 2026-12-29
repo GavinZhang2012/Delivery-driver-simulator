@@ -63,6 +63,18 @@ namespace DeliveryDriver.UI
             DrawLegacy();
         }
 
+        private DeliveryDriver.Player.MapAbilities abilities;
+
+        /// <summary>"punch", "snowboard (ON)", "rocket" ... for the controls line.</summary>
+        private string AbilityLabel(DeliveryDriver.Player.PlayerController p)
+        {
+            if (abilities == null) abilities = p.GetComponent<DeliveryDriver.Player.MapAbilities>();
+            if (abilities == null) return "punch";
+            string name = abilities.AbilityName.ToLowerInvariant();
+            bool on = abilities.OnSnowboard || abilities.RocketOn;
+            return name.Length == 0 ? "-" : on ? $"{name} (ON)" : name;
+        }
+
         private void DrawStats()
         {
             if (style == null)
@@ -81,7 +93,7 @@ namespace DeliveryDriver.UI
                 $"Map       {(theme != null ? $"{theme.displayName}  ({theme.mechanicName})" : "Dev Map  (base moveset)")}\n" +
                 $"Chunk     {(seg != null ? $"{seg.name} [{seg.Difficulty}]" : "-")}\n" +
                 (carrier != null ? $"Carrying  {carrier.carriedPackages}   delivered {carrier.deliveriesMade}, missed {carrier.missedDeliveries}\n" : "") +
-                "A/D lanes  Space jump  S slide  E punch\n1/2/3 map   R restart   Esc/P pause   F1 hide";
+                $"A/D lanes  Space jump  S slide  E {AbilityLabel(p)}\n1/2/3 map   R restart   Esc/P pause   F1 hide";
             GUI.Box(new Rect(10, 10, 430, 172), GUIContent.none);
             GUI.Label(new Rect(18, 14, 416, 166), text, style);
         }

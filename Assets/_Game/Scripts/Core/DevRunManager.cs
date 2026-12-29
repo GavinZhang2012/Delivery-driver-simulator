@@ -68,6 +68,7 @@ namespace DeliveryDriver.Core
             player.ApplyTheme(null);
             spawner.SetTheme(MovementModifiers.Identity, Grey(0.5f));
             spawner.SetSpacingOverrides(0f, 0f);
+            spawner.SetChunkPool(null);   // Dev Map: every chunk.
             if (Ramp != null) Ramp.SetTheme(null);
             if (viewCamera != null) viewCamera.backgroundColor = DevSky;
             RenderSettings.fog = false;
@@ -99,6 +100,7 @@ namespace DeliveryDriver.Core
             Color road = neutralRoad ? Grey(Mathf.Lerp(0.42f, 0.62f, t.groundColor.grayscale)) : t.groundColor;
             spawner.SetTheme(t.movement, road);
             spawner.SetSpacingOverrides(t.minReactionTime, t.postActionRecoveryTime);
+            spawner.SetChunkPool(t.chunkPool);   // This map's own chunks from here on (track already laid stays).
             if (Ramp != null) Ramp.SetTheme(t);
             if (viewCamera != null) viewCamera.backgroundColor = t.skyColor;
             RenderSettings.fog = t.fogDensity > 0f;

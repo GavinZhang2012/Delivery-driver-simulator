@@ -288,6 +288,9 @@ namespace DeliveryDriver.Player
 
         private void GiveGrace() => graceUntil = Mathf.Max(graceUntil, Time.time + graceTime);
 
+        /// <summary>A few seconds of the after-power-up invincibility (MapAbilities: landing after the rocket).</summary>
+        public void GrantGrace(float seconds) => graceUntil = Mathf.Max(graceUntil, Time.time + seconds);
+
         // =====================================================================
         // Effects
         // =====================================================================

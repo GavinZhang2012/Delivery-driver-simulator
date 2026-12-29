@@ -33,7 +33,7 @@ namespace DeliveryDriver.EditorTools
         public const string ScenePath = Root + "/Scenes/DevMap.unity";
 
         /// <summary>Bump when the generated content changes; the editor then regenerates it once (DevMapAutoOpen).</summary>
-        public const int Version = 12;   // 12 = ~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
+        public const int Version = 16;   // 16 = map abilities on E (snowboard, rocket) + cars + kickers. 15 =per-map chunk pools + 8 map-specific chunks (30 total). 14 =no lilac porch bands on the road + "+$N" side feed. 13 =slower speed ramp (0.3 m/s per 100 m, cap at ~6 km). 12 =~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
         public const string VersionFile = "ProjectSettings/DeliveryDriver_DevMapVersion.txt";
 
         public static bool IsUpToDate =>
@@ -91,6 +91,7 @@ namespace DeliveryDriver.EditorTools
             // Assets made AFTER NewScene: opening a scene unloads unreferenced fresh assets.
             var themes = BuildThemes();
             var chunks = BuildChunks();
+            AssignChunkPools(themes, chunks);   // Each map gets its own chunks.
             var tunnel = BuildChoiceTunnel(themes);
 
             // ---- Light
@@ -253,6 +254,7 @@ namespace DeliveryDriver.EditorTools
             list.Add(c.Save());
 
             BuildPatternChunks(list);   // DevMapBuilder.Patterns.cs: weaves, rhythms, squeezes, oncoming vans, breathers.
+            BuildMapChunks(list);       // DevMapBuilder.Maps.cs: map-specific chunks.
             return list;
         }
 
@@ -503,15 +505,14 @@ namespace DeliveryDriver.EditorTools
             var roofB = WedgeObject("Roof", root, new Vector3(1.7f, 3f, 0f), Quaternion.Euler(0f, -90f, 0f), new Vector3(3.6f, 1.3f, 1.7f), "RoofRed");
             Prim(PrimitiveType.Cube, "Door", root, new Vector3(1.52f, 0.95f, 0f), new Vector3(0.06f, 1.6f, 1f), "Door");
             var porch = Prim(PrimitiveType.Cube, "Porch", root, new Vector3(1.95f, 0.1f, 0f), new Vector3(0.9f, 0.2f, 1.8f), "PorchRed");
-            var band = Prim(PrimitiveType.Cube, "DropZone", root, new Vector3(8.6f, 0.012f, 0f), new Vector3(RoadWidth - 1.2f, 0.02f, 7.6f), "DropZone");   // Band across the road.
-            band.SetActive(false);
+            // (No lilac band across the road any more: the user asked for the ground markings to go.
+            //  The porch zone still covers every lane; the purple house is the only cue.)
             var landing = new GameObject("LandingPoint").transform;
             landing.SetParent(root, false);
             landing.localPosition = new Vector3(1.95f, 0.45f, 0f);
 
             var target = root.gameObject.AddComponent<DeliveryTarget>();
             Set(target, "landingPoint", landing);
-            Set(target, "dropZone", band);
             SetArray(target, "flashRenderers", new[] { house.GetComponent<Renderer>(), roofA.GetComponent<Renderer>(), roofB.GetComponent<Renderer>(), porch.GetComponent<Renderer>() });
             SetArray(target, "targetMaterials", new[] { Mat("House"), Mat("Roof"), Mat("Roof"), Mat("Porch") });
             SetArray(target, "plainMaterials", new[] { Mat("HouseRed"), Mat("RoofRed"), Mat("RoofRed"), Mat("PorchRed") });
@@ -641,6 +642,20 @@ namespace DeliveryDriver.EditorTools
             Set(pu, "magnetVisual", MagnetVisual(go.transform));
             Set(pu, "droneVisual", DroneVisual(go.transform));
             Set(pu, "doubleTipVisual", TipVisual(go.transform));
+
+            // Map abilities on E: snowboard (Frostbite), rocket (Zero-G). Punch lives on the PlayerController.
+            var ab = go.AddComponent<MapAbilities>();
+            SetMask(ab, "groundMask", 1 << groundLayer);
+            var board = FxRoot(go.transform, "FX_Snowboard");
+            Prim(PrimitiveType.Cube, "Board", board, new Vector3(0f, 0.05f, 0.05f), new Vector3(0.55f, 0.08f, 1.8f), "Snowboard");
+            Prim(PrimitiveType.Cube, "Nose", board, new Vector3(0f, 0.12f, 0.95f), new Vector3(0.55f, 0.08f, 0.25f), "Snowboard");
+            Set(ab, "snowboardVisual", board.gameObject);
+            var rocket = FxRoot(go.transform, "FX_Rocket");
+            Prim(PrimitiveType.Cube, "Body", rocket, new Vector3(0f, 1.15f, -0.45f), new Vector3(0.45f, 1.2f, 0.45f), "Rocket");
+            Prim(PrimitiveType.Cube, "Nose", rocket, new Vector3(0f, 1.85f, -0.45f), new Vector3(0.28f, 0.25f, 0.28f), "Rocket");
+            Prim(PrimitiveType.Cube, "Flame", rocket, new Vector3(0f, 0.3f, -0.6f), new Vector3(0.3f, 0.55f, 0.3f), "Flame");
+            Prim(PrimitiveType.Cube, "Trail", rocket, new Vector3(0f, 0.6f, -1.6f), new Vector3(0.18f, 0.18f, 1.8f), "Flame");
+            Set(ab, "rocketVisual", rocket.gameObject);
             return pc;
         }
 
@@ -856,6 +871,11 @@ namespace DeliveryDriver.EditorTools
                 "Oncoming" => new Color(0.95f, 0.1f, 0.45f),    // red-magenta: a hazard that MOVES toward you
                 "Headlight" => new Color(1f, 0.97f, 0.75f),
                 "Wall" => new Color(0.5f, 0.04f, 0.08f),        // darkest red: tall wall, dodge only
+                "Car" => new Color(1f, 0.42f, 0.05f),           // orange: Main Street traffic driving at you
+                "SnowRamp" => new Color(0.35f, 0.9f, 1f),       // bright cyan: snowboard kicker (big air on a board)
+                "Snowboard" => new Color(0.1f, 0.75f, 0.35f),
+                "Rocket" => new Color(0.85f, 0.87f, 0.92f),
+                "Flame" => new Color(1f, 0.55f, 0.1f),
                 _ => new Color(0.5f, 0.5f, 0.5f),
             };
             m.SetColor("_BaseColor", c);

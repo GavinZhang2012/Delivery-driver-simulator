@@ -11,8 +11,9 @@ namespace DeliveryDriver.Core
     public enum ThemeAbility
     {
         None = 0,
-        Punch = 1 << 0,   // Main Street: break through BreakableBarriers.
-        // Room for more, e.g. WallRun = 1 << 1, Grapple = 1 << 2 ...
+        Punch = 1 << 0,       // Main Street: E breaks through BreakableBarriers.
+        Snowboard = 1 << 1,   // Frostbite: E summons / stows a snowboard (faster; snowboard ramps launch you).
+        Rocket = 1 << 2,      // Zero-G: E switches a rocket on / off (very fast, flies over obstacles).
     }
 
     /// <summary>

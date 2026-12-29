@@ -27,6 +27,11 @@ namespace DeliveryDriver.Track
         [Header("Movement Rules")]
         public MovementModifiers movement = new MovementModifiers();
 
+        [Header("Chunks")]
+        [Tooltip("The chunks this map is built from (picked by difficulty as usual). Empty = every chunk on the SegmentSpawner. " +
+                 "Keep every chunk passable on every map: a map switch keeps the track already laid ahead.")]
+        public TrackSegment[] chunkPool = new TrackSegment[0];
+
         [Header("Obstacle Row Spacing (0 = use the SegmentSpawner's value)")]
         [Tooltip("Seconds of road between obstacle rows on this map (gap = speed x this).")]
         [Min(0f)] public float minReactionTime = 0f;
