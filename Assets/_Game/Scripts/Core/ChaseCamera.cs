@@ -25,6 +25,8 @@ namespace DeliveryDriver.Core
         [Tooltip("How much of a jump the camera rises with (0 = ignores jumps).")]
         [SerializeField, Range(0f, 1f)] private float airFollow = 0.35f;
         [SerializeField, Min(0f)] private float heightSmoothTime = 0.2f;
+        [Tooltip("How much of a drone lift the camera rises with (keeps the hovering driver in frame).")]
+        [SerializeField, Range(0f, 1f)] private float liftFollow = 0.75f;
 
         [Header("Lens")]
         [SerializeField, Range(40f, 110f)] private float baseFov = 72f;
@@ -46,7 +48,7 @@ namespace DeliveryDriver.Core
             Vector3 p = player.transform.position;
 
             float targetX = p.x * lateralFollow;
-            float targetY = Mathf.Lerp(player.LastGroundY, p.y, player.IsGrounded ? 1f : airFollow);
+            float targetY = Mathf.Lerp(player.LastGroundY, p.y, player.IsGrounded ? 1f : player.IsLifted ? liftFollow : airFollow);
             x = Mathf.SmoothDamp(x, targetX, ref xVel, lateralSmoothTime);
             y = Mathf.SmoothDamp(y, targetY, ref yVel, heightSmoothTime);
 

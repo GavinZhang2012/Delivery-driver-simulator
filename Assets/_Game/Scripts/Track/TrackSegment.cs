@@ -32,6 +32,8 @@ namespace DeliveryDriver.Track
         [SerializeField] private Transform[] packageSlots = new Transform[0];
         [Tooltip("Possible House/Porch positions (each slot is a DeliveryTarget).")]
         [SerializeField] private Transform[] houseSlots = new Transform[0];
+        [Tooltip("Possible Priority Mystery Parcel (?) positions. Hidden until the MysteryParcelDirector picks one.")]
+        [SerializeField] private Transform[] mysterySlots = new Transform[0];
 
         [Header("Theme Tint")]
         [Tooltip("Road surfaces recoloured per map.")]
@@ -41,6 +43,7 @@ namespace DeliveryDriver.Track
         public SegmentDifficulty Difficulty => difficulty;
         public IReadOnlyList<Transform> PackageSlots => packageSlots;
         public IReadOnlyList<Transform> HouseSlots => houseSlots;
+        public IReadOnlyList<Transform> MysterySlots => mysterySlots;
         /// <summary>The prefab this instance came from (the pool key). Set by the spawner.</summary>
         public TrackSegment SourcePrefab { get; set; }
         public float StartZ => transform.position.z;
@@ -50,6 +53,7 @@ namespace DeliveryDriver.Track
         private BreakableBarrier[] barriers;
         private PackagePickup[] pickups;
         private DeliveryTarget[] houses;
+        private MysteryParcel[] parcels;
 
         public IReadOnlyList<Obstacle> Obstacles { get { Cache(); return obstacles; } }
         public IReadOnlyList<DeliveryTarget> Houses { get { Cache(); return houses; } }
@@ -61,6 +65,7 @@ namespace DeliveryDriver.Track
             barriers = GetComponentsInChildren<BreakableBarrier>(true);
             pickups = GetComponentsInChildren<PackagePickup>(true);
             houses = GetComponentsInChildren<DeliveryTarget>(true);
+            parcels = GetComponentsInChildren<MysteryParcel>(true);
         }
 
         private static void HideAll(Transform[] slots)
@@ -73,11 +78,15 @@ namespace DeliveryDriver.Track
         {
             Cache();
             foreach (var b in barriers) b.ResetBarrier();
+            // Plain hazards a power-up shattered last time round come back (gated ones: ApplyGating).
+            foreach (var o in obstacles) if (o.RequiredAbility == ThemeAbility.None) o.gameObject.SetActive(true);
             ApplyGating(mods, float.NegativeInfinity, 0f);
             Tint(roadTint);
             foreach (var p in pickups) p.ResetPickup();
             foreach (var h in houses) h.ResetTarget();
+            foreach (var m in parcels) m.ResetParcel();
             HideAll(packageSlots);
+            HideAll(mysterySlots);
             foreach (var s in houseSlots) if (s != null) s.gameObject.SetActive(true);   // Houses line the whole road (red until addressed).
         }
 

@@ -12,7 +12,8 @@ A satirical 3-lane endless runner in Unity 6000.7.1f1 with URP. You play a dead-
 | `TrackSegment`, pooled `SegmentSpawner`, 9 colour-coded dev chunks, debug HUD | done; every chunk is passable on every map at 18 and 30 m/s (`-ddplay`) |
 | Auto-Delivery: package pickups, House/Porch zones, auto-thrown pooled packages, tips + score (`DeliveryCarrier`) | done, checked by `-ddtest` |
 | Greybox Choice Tunnel (one gate per map, spawned on demand) + Stage Tester editor window | done |
-| Random choice-tunnel placement, Delivery Stars, Mystery Parcels, menus, final art | later |
+| Priority Mystery Parcels + 5 power-ups (`PowerUpManager`) | done, each effect checked by `-ddtest` |
+| Random choice-tunnel placement, Delivery Stars, menus, final art | later |
 
 ## Auto-Delivery
 
@@ -27,6 +28,26 @@ There are no coins, Tips markers or item boxes on the road. Deliveries are the o
 
 The HUD's top line shows the next package's lane and distance, and the next house. All of these values are on the DeliveryDirector inspector (Packages Per Chunk, House After Chunks, Miss Penalty and so on).
 
+## Priority Mystery Parcels (? boxes) and power-ups
+
+Yellow **?** boxes float over a lane, at most one per chunk, the first after about 120 m and then at least 160 m apart (`MysteryParcelDirector` on the Track object: Chance Per Chunk, First Parcel After, Min Gap). Run through one to get a random power-up. Some sit in tempting spots, like on top of the delivery truck. They're pooled with their chunk: picking one up only hides it.
+
+`PowerUpManager` (on the Player) runs a timer per effect. Taking the same one again refreshes it, different ones stack, and a crash clears them all. When a timer ends, exactly what it changed is restored:
+
+| Power-up | Effect | Default |
+|---|---|---|
+| Espresso Overdrive | 1.4× speed (eased in and out), invincible; obstacles ahead shatter into debris | 7 s |
+| Bubble Wrap Shield | absorbs one hazard hit; the obstacle bursts and the bubble pops | until hit |
+| Package Magnet | packages in all 3 lanes up to 16 m ahead fly to you | 8 s |
+| Express Drone Lift | hover 5.4 m above the road, clearing blocks, DUCK signs and the punch wall; the tether grabs packages in your lane | 6 s |
+| Double Tips | 2× Tips on every delivery that lands (score unchanged) | 12 s |
+
+After Espresso or the Drone ends, or the shield pops, you get 1.2 s of grace (still invincible) so you can't die the moment it wears off. Shattered obstacles come back when their chunk is reused.
+
+The PowerUpManager only touches the player through three hooks on `PlayerController`, which do nothing unless a power-up is active: `HitInterceptor`, `SpeedMultiplier` (1) and `LiftHeight` (0). It also sets `DeliveryCarrier.TipMultiplier` (1). Normal movement and delivery maths are unchanged.
+
+The HUD lists active power-ups with time left, and shows a yellow banner on pickup and when the shield pops.
+
 ## Stage Tester (Tools > Delivery Runner > Stage Tester)
 
 Also opens from the PlayerController's component menu: right-click > Open Stage Tester.
@@ -37,6 +58,7 @@ Also opens from the PlayerController's component menu: right-click > Open Stage 
   - Lock speed, jump to top speed, or follow the curve.
   - Add or clear test packages.
   - Test Crash / Wipeout, and Restart.
+  - Power-ups: Trigger Random Power-Up, one button per power-up (lit while active), Clear Power-Ups, and a live readout of what's running.
 - **Edit Mode:** the stage buttons pick which stage the next Play starts on (DevRunManager > Start Theme Index; -1 = Dev Map).
 - A checklist reports any missing system (spawner, themes, tunnel prefab) instead of erroring.
 - It's editor-only (Editor folder plus `#if UNITY_EDITOR`), so it never ships in the .exe.
@@ -46,8 +68,9 @@ Also opens from the PlayerController's component menu: right-click > Open Stage 
 ```
 Assets/_Game/
   Scripts/Core     GameInput, ChaseCamera, DevRunManager (maps / restart), MovementModifiers, IPunchable
-  Scripts/Player   PlayerController
-  Scripts/Track    TrackSegment, SegmentSpawner, TrackTheme (SO), Obstacle, BreakableBarrier
+  Scripts/Player   PlayerController, DeliveryCarrier, PowerUpManager, PowerUpType
+  Scripts/Track    TrackSegment, SegmentSpawner, TrackTheme (SO), Obstacle, BreakableBarrier,
+                   PackagePickup, DeliveryTarget, DeliveryDirector, MysteryParcel, MysteryParcelDirector, ChoiceTunnel/Gate
   Scripts/UI       GreyboxDebugHud
   Scripts/Dev      DevAutotest (-ddtest), DevPlaythrough (-ddplay)
   Scripts/Editor   DevMapBuilder (generates chunks + scene), DevMapAutoOpen, DevBuild
@@ -85,6 +108,7 @@ Assets/_Game/
 | orange-red | punch wall |
 | brown box | a package |
 | two stacked brown boxes | double package (each worth 2×) |
+| yellow ? box | Priority Mystery Parcel (random power-up) |
 | red house | doesn't need a package (scenery) |
 | purple house | waiting for one of your packages; the lilac band across the road is its porch zone |
 | orange / cyan / indigo gates | Choice Tunnel to Main Street / Frostbite / Zero-G |
@@ -133,5 +157,5 @@ The play build is at `Builds/Windows/DeliveryDriver.exe`.
 ## Known shortcuts
 
 - The ragdoll is one rigid box with a spin, not a jointed ragdoll yet.
-- Tip and item-box markers are only markers. There are no pickups or colliders yet.
+- Power-up visuals are greybox: speed lines, a wire-frame bubble, a horseshoe magnet, a box drone, and a "2x TIPS" sign.
 - The debug HUD uses OnGUI. The real HUD will be uGUI or UI Toolkit.

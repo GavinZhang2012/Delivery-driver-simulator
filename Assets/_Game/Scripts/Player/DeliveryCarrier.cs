@@ -70,6 +70,8 @@ namespace DeliveryDriver.Player
 
         public int InFlight => flights.Count;
         public int DoubleMultiplier => doubleMultiplier;
+        /// <summary>x Tips on every delivery that lands (Double Tip power-up). 1 = normal.</summary>
+        public int TipMultiplier { get; set; } = 1;
         public int PointsPerPackage => pointsPerPackage;
         public int PointsPerDelivery => pointsPerDelivery;
 
@@ -181,7 +183,7 @@ namespace DeliveryDriver.Player
             if (!hit) return;
             f.target.ReceivePackage();
             deliveriesMade++;
-            deliveredTips += tipsPerDelivery * f.multiplier;
+            deliveredTips += tipsPerDelivery * f.multiplier * Mathf.Max(1, TipMultiplier);
             score += pointsPerDelivery * f.multiplier;
             PackageDelivered?.Invoke(f.target);
         }

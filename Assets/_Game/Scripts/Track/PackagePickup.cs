@@ -23,6 +23,7 @@ namespace DeliveryDriver.Track
 
         private Collider trigger;
         private Vector3 visualBase;
+        private Vector3 homeLocalPos;   // Magnet pulls move the root; reset puts it back in its spot.
         private float phase;
 
         public bool IsCollected { get; private set; }
@@ -41,13 +42,23 @@ namespace DeliveryDriver.Track
             trigger = GetComponent<Collider>();
             trigger.isTrigger = true;
             if (visual != null) visualBase = visual.localPosition;
+            homeLocalPos = transform.localPosition;
             phase = Random.value * 10f;
+        }
+
+        /// <summary>Package Magnet: slide toward the driver. Collected straight away once close enough.</summary>
+        public void PullTowards(Vector3 target, float maxStep, DeliveryCarrier carrier, float collectRadius = 1.1f)
+        {
+            if (IsCollected) return;
+            transform.position = Vector3.MoveTowards(transform.position, target, maxStep);
+            if (carrier != null && (transform.position - target).sqrMagnitude <= collectRadius * collectRadius) TryCollect(carrier);
         }
 
         public void ResetPickup()
         {
             if (trigger == null) Awake();
             IsCollected = false;
+            transform.localPosition = homeLocalPos;
             trigger.enabled = true;
             if (visual != null) visual.gameObject.SetActive(true);
             SetCount(1);
@@ -63,9 +74,13 @@ namespace DeliveryDriver.Track
 
         private void OnTriggerEnter(Collider other)
         {
-            if (IsCollected) return;
             var carrier = other.GetComponent<DeliveryCarrier>();
-            if (carrier == null || !carrier.CollectPackage(Count)) return;
+            if (carrier != null) TryCollect(carrier);
+        }
+
+        private void TryCollect(DeliveryCarrier carrier)
+        {
+            if (IsCollected || !carrier.CollectPackage(Count)) return;
             IsCollected = true;
             trigger.enabled = false;
             if (visual != null) visual.gameObject.SetActive(false);

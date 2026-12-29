@@ -33,7 +33,7 @@ namespace DeliveryDriver.EditorTools
         public const string ScenePath = Root + "/Scenes/DevMap.unity";
 
         /// <summary>Bump when the generated content changes; the editor then regenerates it once (DevMapAutoOpen).</summary>
-        public const int Version = 7;   // 7 = double packages.2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
+        public const int Version = 9;   // 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
         public const string VersionFile = "ProjectSettings/DeliveryDriver_DevMapVersion.txt";
 
         public static bool IsUpToDate =>
@@ -128,6 +128,7 @@ namespace DeliveryDriver.EditorTools
             Set(director, "spawner", spawner);
             Set(director, "player", player);
             Set(director, "carrier", player.GetComponent<DeliveryCarrier>());
+            Set(track.AddComponent<MysteryParcelDirector>(), "spawner", spawner);
 
             var run = new GameObject("DevRun");
             var manager = run.AddComponent<DevRunManager>();
@@ -156,6 +157,7 @@ namespace DeliveryDriver.EditorTools
             var c = new Chunk("Easy_OpenRoad", SegmentDifficulty.Easy);
 
             PackageRow(c, 1, 0f, 6f, 9f, 12f); PackageRow(c, -1, 0f, 22f, 25f, 28f);
+            Mystery(c, 0, 0f, 18f);
             Houses(c);
             list.Add(c.Save());
 
@@ -164,6 +166,7 @@ namespace DeliveryDriver.EditorTools
             Low(c, 0, 12f);
             Low(c, -1, 26f); Low(c, 1, 26f);
             PackageRow(c, 1, 0f, 8f, 11f, 14f); PackageRow(c, 0, 0f, 29f, 32f);
+            Mystery(c, -1, 0f, 18f);
             Houses(c);
             list.Add(c.Save());
 
@@ -172,6 +175,7 @@ namespace DeliveryDriver.EditorTools
             High(c, -1, 12f); High(c, 0, 12f);
             High(c, 1, 26f); Low(c, 0, 26f);
             PackageRow(c, -1, 0f, 16f, 19f); PackageRow(c, 1, 0f, 30f, 33f);
+            Mystery(c, 0, 0f, 20f);
             Houses(c);
             list.Add(c.Save());
 
@@ -181,6 +185,7 @@ namespace DeliveryDriver.EditorTools
             Block(c, 0, 28f); Block(c, 1, 28f);
             Low(c, -1, 34f);
             PackageRow(c, 0, 0f, 15f, 18f, 21f); PackageRow(c, -1, 0f, 17f, 23f);
+            Mystery(c, 1, 0f, 18f);
             Houses(c);
             list.Add(c.Save());
 
@@ -191,6 +196,7 @@ namespace DeliveryDriver.EditorTools
             Wedge(c, "RampDown", 36f, 28f, 2f, 0f, LaneWidth * 3f, "Ramp");
             Block(c, 0, 20f, 2f);
             PackageRow(c, 0, 2f, 24f, 27f); PackageRow(c, -1, 2f, 15f, 22f); PackageRow(c, 1, 2f, 15f, 22f);
+            Mystery(c, 1, 2f, 26f);
             Houses(c);
             list.Add(c.Save());
 
@@ -202,6 +208,7 @@ namespace DeliveryDriver.EditorTools
 
             PackageRow(c, -1, z => (z - 4f) / 16f * 1.5f, 8f, 11f, 14f);
             PackageRow(c, 1, z => (36f - z) / 16f * 1.5f, 26f, 29f, 32f);
+            Mystery(c, 0, 1.5f, 20f);   // On the crest, between the blocks.
             Houses(c);
             list.Add(c.Save());
 
@@ -213,6 +220,7 @@ namespace DeliveryDriver.EditorTools
             High(c, -1, 14f); Low(c, -1, 27f);
             Block(c, 1, 18f); High(c, 1, 30f);
             PackageRow(c, -1, 0f, 18f, 21f); PackageRow(c, 1, 0f, 22f, 25f);
+            Mystery(c, 0, 2.2f, 28f);   // On the truck roof: ride it for the prize.
             Houses(c);
             list.Add(c.Save());
 
@@ -222,6 +230,7 @@ namespace DeliveryDriver.EditorTools
             Reason(wall.AddComponent<BreakableBarrier>(), "Failed to punch through a load-bearing plot device");
             Block(c, -1, 28f); High(c, 0, 28f); Low(c, 1, 28f);
             PackageRow(c, -1, 0f, 18f, 21f, 24f); PackageRow(c, 1, 0f, 31f, 34f);
+            Mystery(c, 0, 0f, 21f);
             Houses(c);
             list.Add(c.Save());
 
@@ -232,6 +241,7 @@ namespace DeliveryDriver.EditorTools
             High(c, -1, 21f); Block(c, 0, 21f); High(c, 1, 21f);
             Block(c, -1, 34f); Low(c, 0, 34f); Block(c, 1, 34f);
             PackageRow(c, -1, 0f, 12f, 15f); PackageRow(c, 1, 0f, 12f, 15f);
+            Mystery(c, 0, 0f, 13f);
             Houses(c);
             list.Add(c.Save());
 
@@ -303,6 +313,7 @@ namespace DeliveryDriver.EditorTools
             public readonly List<Renderer> Road = new List<Renderer>();
             public readonly List<Transform> PackageSlots = new List<Transform>();
             public readonly List<Transform> HouseSlots = new List<Transform>();
+            public readonly List<Transform> MysterySlots = new List<Transform>();
 
             public Chunk(string name, SegmentDifficulty difficulty)
             {
@@ -334,6 +345,7 @@ namespace DeliveryDriver.EditorTools
                 SetArray(Segment, "roadRenderers", Road.ToArray());
                 SetArray(Segment, "packageSlots", PackageSlots.ToArray());
                 SetArray(Segment, "houseSlots", HouseSlots.ToArray());
+                SetArray(Segment, "mysterySlots", MysterySlots.ToArray());
                 foreach (var p in Segment.Validate()) Debug.LogWarning($"[DevMapBuilder] {Name}: {p}");
                 var prefab = PrefabUtility.SaveAsPrefabAsset(Root, $"{ChunkFolder}/{Name}.prefab");
                 Object.DestroyImmediate(Root);
@@ -399,6 +411,47 @@ namespace DeliveryDriver.EditorTools
                 Set(pickup, "visual", visual);
                 Set(pickup, "doubleVisual", top.gameObject);
             }
+        }
+
+        /// <summary>
+        /// A Priority Mystery Parcel spot: a yellow "?" box hovering over a lane (ground height
+        /// groundY). Hidden until the MysteryParcelDirector picks it.
+        /// </summary>
+        private static void Mystery(Chunk c, int lane, float groundY, float z)
+        {
+            var slot = new GameObject($"MysterySpot_L{lane}_{z:0}").transform;
+            slot.SetParent(c.Slots, false);
+            c.MysterySlots.Add(slot);
+            var root = new GameObject("MysteryParcel") { layer = pickupLayer };
+            root.transform.SetParent(slot, false);
+            root.transform.localPosition = new Vector3(LX(lane), groundY + 1.1f, z);
+            var trigger = root.AddComponent<BoxCollider>();   // Generous, like packages: running, sliding or hopping.
+            trigger.isTrigger = true;
+            trigger.size = new Vector3(1.9f, 2.4f, 1.4f);
+            var visual = new GameObject("Visual").transform;
+            visual.SetParent(root.transform, false);
+            Prim(PrimitiveType.Cube, "Box", visual, Vector3.zero, new Vector3(0.8f, 0.8f, 0.8f), "Mystery");
+            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (font != null)
+                for (int i = 0; i < 4; i++)   // A "?" on each side face.
+                {
+                    var q = new GameObject("QuestionMark").transform;
+                    q.SetParent(visual, false);
+                    q.localRotation = Quaternion.Euler(0f, i * 90f, 0f);
+                    q.localPosition = q.localRotation * new Vector3(0f, 0f, -0.41f);
+                    var tm = q.gameObject.AddComponent<TextMesh>();
+                    tm.text = "?";
+                    tm.font = font;
+                    tm.fontSize = 64;
+                    tm.fontStyle = FontStyle.Bold;
+                    tm.characterSize = 0.034f;
+                    tm.anchor = TextAnchor.MiddleCenter;
+                    tm.alignment = TextAlignment.Center;
+                    tm.color = new Color(0.15f, 0.1f, 0.02f);
+                    q.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+                }
+            Set(root.AddComponent<MysteryParcel>(), "visual", visual);
+            slot.gameObject.SetActive(false);
         }
 
         /// <summary>
@@ -563,7 +616,105 @@ namespace DeliveryDriver.EditorTools
             Set(carrier, "carriedVisual", held);
             var heldTop = Prim(PrimitiveType.Cube, "Package2", visual, new Vector3(0f, 1.52f, 0.42f), new Vector3(0.5f, 0.4f, 0.42f), "Package");
             Set(carrier, "carriedExtraVisual", heldTop);
+
+            // Power-ups. Their visuals hang off the Player root (not VisualRoot), so a crash's
+            // wipeout never flings them; the manager hides them all on a crash anyway.
+            SetMask(pc, "liftGroundMask", 1 << groundLayer);
+            var pu = go.AddComponent<PowerUpManager>();
+            SetMask(pu, "obstacleMask", 1 << obstacleLayer);
+            SetMask(pu, "pickupMask", 1 << pickupLayer);
+            Set(pu, "espressoVisual", EspressoVisual(go.transform));
+            Set(pu, "shieldVisual", ShieldVisual(go.transform));
+            Set(pu, "magnetVisual", MagnetVisual(go.transform));
+            Set(pu, "droneVisual", DroneVisual(go.transform));
+            Set(pu, "doubleTipVisual", TipVisual(go.transform));
             return pc;
+        }
+
+        private static Transform FxRoot(Transform player, string name)
+        {
+            var t = new GameObject(name).transform;
+            t.SetParent(player, false);
+            t.gameObject.SetActive(false);
+            return t;
+        }
+
+        /// <summary>Espresso Overdrive: white speed lines streaming behind the driver.</summary>
+        private static GameObject EspressoVisual(Transform player)
+        {
+            var root = FxRoot(player, "FX_Espresso");
+            foreach (var (x, y, z) in new[] { (-0.55f, 0.5f, -1.3f), (0.55f, 0.5f, -1.7f), (-0.45f, 1.4f, -1.9f), (0.45f, 1.3f, -1.4f), (0f, 1.9f, -1.6f) })
+                Prim(PrimitiveType.Cube, "SpeedLine", root, new Vector3(x, y, z), new Vector3(0.05f, 0.05f, 1.8f), "SpeedLine");
+            Prim(PrimitiveType.Cube, "Cup", root, new Vector3(0f, 2.05f, 0f), new Vector3(0.22f, 0.2f, 0.22f), "Espresso");
+            return root.gameObject;
+        }
+
+        /// <summary>Bubble Wrap Shield: a pale-blue wire frame around the driver (12 thin edge bars).</summary>
+        private static GameObject ShieldVisual(Transform player)
+        {
+            var root = FxRoot(player, "FX_BubbleWrap");
+            Vector3 size = new Vector3(1.4f, 2.3f, 1.4f), c = new Vector3(0f, 1.05f, 0.05f);
+            const float bar = 0.06f;
+            for (int axis = 0; axis < 3; axis++)
+                for (int a = -1; a <= 1; a += 2)
+                    for (int b = -1; b <= 1; b += 2)
+                    {
+                        Vector3 pos = c, scale = Vector3.one * bar;
+                        scale[axis] = size[axis];
+                        int u = (axis + 1) % 3, v = (axis + 2) % 3;
+                        pos[u] += a * size[u] * 0.5f;
+                        pos[v] += b * size[v] * 0.5f;
+                        Prim(PrimitiveType.Cube, "Edge", root, pos, scale, "Shield");
+                    }
+            return root.gameObject;
+        }
+
+        /// <summary>Package Magnet: a red horseshoe (upside-down U) over the driver's head.</summary>
+        private static GameObject MagnetVisual(Transform player)
+        {
+            var root = FxRoot(player, "FX_Magnet");
+            Prim(PrimitiveType.Cube, "Bar", root, new Vector3(0f, 2.55f, 0.1f), new Vector3(0.66f, 0.14f, 0.14f), "Magnet");
+            foreach (float x in new[] { -0.26f, 0.26f })
+            {
+                Prim(PrimitiveType.Cube, "Leg", root, new Vector3(x, 2.33f, 0.1f), new Vector3(0.14f, 0.32f, 0.14f), "Magnet");
+                Prim(PrimitiveType.Cube, "Tip", root, new Vector3(x, 2.12f, 0.1f), new Vector3(0.15f, 0.12f, 0.15f), "MagnetTip");
+            }
+            return root.gameObject;
+        }
+
+        /// <summary>Express Drone Lift: a quad-rotor above the driver with two tether lines.</summary>
+        private static GameObject DroneVisual(Transform player)
+        {
+            var root = FxRoot(player, "FX_Drone");
+            Prim(PrimitiveType.Cube, "Body", root, new Vector3(0f, 2.9f, 0f), new Vector3(0.7f, 0.18f, 0.7f), "Drone");
+            foreach (var (x, z) in new[] { (-0.55f, -0.55f), (0.55f, -0.55f), (-0.55f, 0.55f), (0.55f, 0.55f) })
+            {
+                Prim(PrimitiveType.Cube, "Arm", root, new Vector3(x * 0.6f, 2.92f, z * 0.6f), new Vector3(0.08f, 0.06f, 0.08f) + new Vector3(Mathf.Abs(x), 0f, 0f), "Drone");
+                Prim(PrimitiveType.Cube, "Rotor", root, new Vector3(x, 3.03f, z), new Vector3(0.62f, 0.03f, 0.12f), "Rotor");
+            }
+            foreach (float x in new[] { -0.3f, 0.3f })
+                Prim(PrimitiveType.Cube, "Tether", root, new Vector3(x, 2.3f, 0f), new Vector3(0.03f, 1.1f, 0.03f), "Rotor");
+            return root.gameObject;
+        }
+
+        /// <summary>Double Tip Multiplier: a floating "2x TIPS" sign.</summary>
+        private static GameObject TipVisual(Transform player)
+        {
+            var root = FxRoot(player, "FX_DoubleTips");
+            root.localPosition = new Vector3(0f, 3.45f, 0f);
+            var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (font == null) return root.gameObject;
+            var tm = root.gameObject.AddComponent<TextMesh>();
+            tm.text = "2x TIPS";
+            tm.font = font;
+            tm.fontSize = 64;
+            tm.fontStyle = FontStyle.Bold;
+            tm.characterSize = 0.03f;
+            tm.anchor = TextAnchor.MiddleCenter;
+            tm.alignment = TextAlignment.Center;
+            tm.color = new Color(0.35f, 0.95f, 0.45f);
+            root.GetComponent<MeshRenderer>().sharedMaterial = font.material;
+            return root.gameObject;
         }
 
         // =====================================================================
@@ -681,6 +832,14 @@ namespace DeliveryDriver.EditorTools
                 "GateA" => new Color(0.95f, 0.55f, 0.15f),      // choice gate: Main Street (orange)
                 "GateB" => new Color(0.55f, 0.88f, 1f),         // choice gate: Frostbite (ice cyan)
                 "GateC" => new Color(0.2f, 0.15f, 0.45f),       // choice gate: Zero-G (deep indigo)
+                "Mystery" => new Color(1f, 0.84f, 0.1f),        // yellow: Priority Mystery Parcel (?)
+                "Shield" => new Color(0.72f, 0.9f, 1f),         // bubble wrap frame
+                "Drone" => new Color(0.24f, 0.24f, 0.27f),
+                "Rotor" => new Color(0.82f, 0.82f, 0.85f),
+                "Magnet" => new Color(0.86f, 0.14f, 0.14f),
+                "MagnetTip" => new Color(0.85f, 0.86f, 0.9f),
+                "SpeedLine" => new Color(0.96f, 0.96f, 0.96f),  // espresso speed lines
+                "Espresso" => new Color(0.36f, 0.2f, 0.1f),
                 _ => new Color(0.5f, 0.5f, 0.5f),
             };
             m.SetColor("_BaseColor", c);

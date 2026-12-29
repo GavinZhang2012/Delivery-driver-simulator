@@ -96,8 +96,10 @@ namespace DeliveryDriver.EditorTools
                 DrawTrackControls(r);
                 EditorGUILayout.Space(6f);
                 DrawPlayerControls(r);
+                EditorGUILayout.Space(6f);
+                DrawPowerUpControls(r);
             }
-            if (!playing) EditorGUILayout.HelpBox("Track, speed, package and crash controls work in Play Mode.", MessageType.None);
+            if (!playing) EditorGUILayout.HelpBox("Track, speed, package, power-up and crash controls work in Play Mode.", MessageType.None);
 
             if (!string.IsNullOrEmpty(lastAction))
             {
@@ -146,6 +148,8 @@ namespace DeliveryDriver.EditorTools
             Check("Choice Tunnel prefab", s != null && s.ChoiceTunnelPrefab != null);
             Check("Deliveries (DeliveryDirector)", s != null && s.GetComponent<DeliveryDirector>() != null);
             Check($"Map themes (TrackTheme): {themesSet}/{themeSlots} assigned", themeSlots > 0 && themesSet == themeSlots);
+            Check("Power-ups (PowerUpManager)", p != null && p.GetComponent<PowerUpManager>() != null);
+            Check("Mystery Parcels (MysteryParcelDirector)", s != null && s.GetComponent<MysteryParcelDirector>() != null);
 
             if (playing && p != null)
             {
@@ -268,6 +272,40 @@ namespace DeliveryDriver.EditorTools
                         lastAction = "Crashed on purpose.";
                     }
                 if (GUILayout.Button("Restart Run", GUILayout.Height(24f))) { r.Restart(); lastAction = "Restarted."; }
+            }
+        }
+
+        /// <summary>Priority Mystery Parcel effects: a random one (like picking up a ? box) or any specific one.</summary>
+        private void DrawPowerUpControls(DevRunManager r)
+        {
+            EditorGUILayout.LabelField("Power-Ups (Mystery Parcel)", EditorStyles.boldLabel);
+            var pu = r.Player != null ? r.Player.GetComponent<PowerUpManager>() : null;
+            if (pu == null)
+            {
+                EditorGUILayout.HelpBox("No PowerUpManager on the Player. Rebuild the Dev Map (Delivery Driver > Build Dev Map).", MessageType.Warning);
+                return;
+            }
+            bool dead = r.Player.IsCrashed;
+            using (new EditorGUI.DisabledScope(dead))
+            {
+                if (GUILayout.Button("Trigger Random Power-Up", GUILayout.Height(24f)))
+                    lastAction = $"Random power-up: {PowerUpManager.DisplayName(pu.ActivateRandom())}.";
+                for (int i = 0; i < PowerUpManager.Count; i += 2)
+                    using (new EditorGUILayout.HorizontalScope())
+                        for (int k = i; k < i + 2 && k < PowerUpManager.Count; k++)
+                        {
+                            var type = (PowerUpType)k;
+                            var old = GUI.backgroundColor;
+                            if (Application.isPlaying && pu.IsActive(type)) GUI.backgroundColor = new Color(1f, 0.85f, 0.3f);
+                            if (GUILayout.Button(PowerUpManager.DisplayName(type))) { pu.Activate(type); lastAction = $"{PowerUpManager.DisplayName(type)} on."; }
+                            GUI.backgroundColor = old;
+                        }
+            }
+            if (GUILayout.Button("Clear Power-Ups")) { pu.ClearAll(); lastAction = "All power-ups off, normal stats restored."; }
+            if (Application.isPlaying)
+            {
+                string s = pu.Summary;
+                EditorGUILayout.LabelField(s.Length > 0 ? s : "No power-up active.", EditorStyles.helpBox);
             }
         }
     }

@@ -16,7 +16,20 @@ namespace DeliveryDriver.UI
         private GUIStyle style, big;
         private DeliveryDriver.Player.DeliveryCarrier carrier;
         private DeliveryDriver.Track.DeliveryDirector director;
-        private GUIStyle order, missed;
+        private GUIStyle order, missed, powerStyle, powerBanner;
+        private DeliveryDriver.Player.PowerUpManager powerUps;
+        private string bannerText = "";
+        private float bannerTime = -100f;
+
+        private void OnDestroy()
+        {
+            if (powerUps == null) return;
+            powerUps.PowerUpStarted -= OnPowerUp;
+            powerUps.ShieldPopped -= OnShieldPopped;
+        }
+
+        private void OnPowerUp(DeliveryDriver.Player.PowerUpType t) { bannerText = $"? {DeliveryDriver.Player.PowerUpManager.DisplayName(t).ToUpperInvariant()} !"; bannerTime = Time.time; }
+        private void OnShieldPopped() { bannerText = "POP!  Bubble Wrap saved you"; bannerTime = Time.time; }
 
         private void OnGUI()
         {
@@ -49,6 +62,32 @@ namespace DeliveryDriver.UI
                 if (Time.time - director.LastMissTime < 1.8f)
                     GUI.Label(new Rect(0, 50, Screen.width, 80), $"MISSED DELIVERY  -{director.LastMissPenalty}\n<size=20>{director.LastMissReason}</size>", missed);
             }
+            // Power-ups: names + time left under the stats box, and a yellow banner on pickup.
+            if (powerUps == null && (powerUps = p.GetComponent<DeliveryDriver.Player.PowerUpManager>()) != null)
+            {
+                powerUps.PowerUpStarted += OnPowerUp;
+                powerUps.ShieldPopped += OnShieldPopped;
+            }
+            if (powerStyle == null)
+            {
+                powerStyle = new GUIStyle(style) { fontSize = 20, fontStyle = FontStyle.Bold };
+                powerStyle.normal.textColor = new Color(1f, 0.85f, 0.2f);
+                powerBanner = new GUIStyle(order) { fontSize = 30 };
+                powerBanner.normal.textColor = new Color(1f, 0.85f, 0.2f);
+            }
+            if (powerUps != null && !p.IsCrashed)
+            {
+                string active = powerUps.Summary;
+                if (active.Length > 0)
+                {
+                    int lines = active.Split('\n').Length;
+                    GUI.Box(new Rect(10, 308, 470, 34 + lines * 26), GUIContent.none);
+                    GUI.Label(new Rect(20, 312, 450, 30 + lines * 26), "POWER-UPS\n" + active, powerStyle);
+                }
+                if (Time.time - bannerTime < 1.6f)
+                    GUI.Label(new Rect(0, Screen.height * 0.22f, Screen.width, 50), bannerText, powerBanner);
+            }
+
             var theme = p.CurrentTheme;
             var seg = run.Spawner.CurrentSegment;
             string lane = p.CurrentLane < 0 ? "Left (-1)" : p.CurrentLane > 0 ? "Right (1)" : "Middle (0)";

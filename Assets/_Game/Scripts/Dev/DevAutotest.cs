@@ -55,6 +55,8 @@ namespace DeliveryDriver.Dev
             player = run.Player;
             spawner = run.Spawner;
             testMaterial = player.GetComponentInChildren<Renderer>().sharedMaterial;
+            var parcelDirector = spawner.GetComponent<MysteryParcelDirector>();
+            if (parcelDirector != null) parcelDirector.ChancePerChunk = 0f;   // Random ? boxes would skew the scripted tests (PowerUpTest places its own).
 
             spawner.DebugForce(Chunk("Easy_OpenRoad"));   // Movement tests on empty road.
             spawner.Rebuild();
@@ -80,6 +82,8 @@ namespace DeliveryDriver.Dev
             yield return DeliveryTest();
             yield return ChoiceTunnelTest();
             yield return SpeedLockTest();
+            run.ApplyTheme(0);
+            yield return PowerUpTest();
             run.ApplyTheme(0);
             yield return RampTest();
             yield return SideHitTest();
@@ -245,6 +249,165 @@ namespace DeliveryDriver.Dev
             Log($"speed lock: {locked:0.0} m/s while locked, {player.ForwardSpeed:0.0} m/s after release");
         }
 
+        /// <summary>Each Mystery Parcel power-up on its own, then a real ? box pickup.</summary>
+        private IEnumerator PowerUpTest()
+        {
+            var pu = player.GetComponent<PowerUpManager>();
+            var carrier = player.GetComponent<DeliveryCarrier>();
+            var director = spawner.GetComponent<DeliveryDirector>();
+            if (pu == null) { Log("power-ups: FAIL no PowerUpManager"); yield break; }
+            pu.ClearAll();
+            while (player.CurrentLane != 0) { player.RequestLaneChange(-player.CurrentLane); yield return null; }
+
+            // 1. Espresso Overdrive: straight down the middle of the Gauntlet (blocks + barriers).
+            spawner.DebugForce(Chunk("Hard_Gauntlet"));
+            spawner.Rebuild();
+            yield return new WaitForSeconds(0.3f);
+            float baseSpeed = player.ForwardSpeed, peak = 0f;
+            int broken0 = pu.ObstaclesShattered;
+            pu.Activate(PowerUpType.EspressoOverdrive);
+            bool shot = false;
+            for (float t = 0f; t < 4f && !player.IsCrashed; t += Time.deltaTime)
+            {
+                peak = Mathf.Max(peak, player.ForwardSpeed / Mathf.Max(0.01f, baseSpeed));
+                if (!shot && pu.ObstaclesShattered > broken0) { yield return new WaitForSeconds(0.05f); Shot("powerup_espresso"); shot = true; }
+                yield return null;
+            }
+            spawner.DebugForce(Chunk("Easy_OpenRoad"));
+            spawner.Rebuild();
+            yield return new WaitUntil(() => player.IsCrashed || !pu.IsActive(PowerUpType.EspressoOverdrive));
+            yield return new WaitForSeconds(0.6f);   // Speed eases back to normal.
+            Log($"espresso: crashed {player.IsCrashed}, shattered {pu.ObstaclesShattered - broken0} obstacles, speed x{peak:0.00} at peak, " +
+                $"multiplier after {player.SpeedMultiplier:0.00}, active after {pu.IsActive(PowerUpType.EspressoOverdrive)}");
+            if (player.IsCrashed) yield break;
+
+            // 2. Bubble Wrap: a full-width wall pops it; a second wall (after the grace window) crashes.
+            pu.Activate(PowerUpType.BubbleWrapShield);
+            yield return new WaitForSeconds(0.3f);
+            Shot("powerup_shield");
+            float z = player.transform.position.z;
+            var wall1 = OnTrack(SpawnBox(false, new Vector3(0f, 1.5f, z + 25f), new Vector3(9.6f, 3f, 0.6f)));
+            var wall2 = OnTrack(SpawnBox(false, new Vector3(0f, 1.5f, z + 25f + 70f), new Vector3(9.6f, 3f, 0.6f)));
+            float zStart = player.Distance;
+            yield return new WaitUntil(() => player.IsCrashed || player.Distance > zStart + 30f);
+            Log($"bubble wrap: wall 1 -> crashed {player.IsCrashed}, absorbed {pu.ShieldHitsAbsorbed}, shield still up {pu.IsActive(PowerUpType.BubbleWrapShield)}");
+            float t0 = Time.time;
+            yield return new WaitUntil(() => player.IsCrashed || Time.time - t0 > 6f);
+            Log($"bubble wrap: wall 2 (no shield left) -> crashed {player.IsCrashed} ('{run.CrashReason}')");
+            Destroy(wall1); Destroy(wall2);
+            if (player.IsCrashed) { player.Respawn(new Vector3(0f, 0.05f, player.transform.position.z + 2f), 0); player.BeginRun(); }
+            spawner.Rebuild();
+            yield return new WaitForSeconds(1f);
+
+            // 3. Magnet: hold the middle lane (packages are in the side lanes) for 160 m.
+            if (director != null && carrier != null)
+            {
+                int got0 = carrier.packagesCollected, miss0 = carrier.missedDeliveries;
+                float travelled = 0f, lastZ = player.transform.position.z;
+                shot = false;
+                while (travelled < 160f && !player.IsCrashed)
+                {
+                    if (!pu.IsActive(PowerUpType.PackageMagnet)) pu.Activate(PowerUpType.PackageMagnet);
+                    float dz = player.transform.position.z - lastZ; if (dz > 0f) travelled += dz; lastZ = player.transform.position.z;
+                    if (!shot && carrier.packagesCollected > got0) { Shot("powerup_magnet"); shot = true; }
+                    yield return null;
+                }
+                Log($"magnet (middle lane only, 160 m): collected {carrier.packagesCollected - got0}, missed +{carrier.missedDeliveries - miss0}, lane {player.CurrentLane}");
+                pu.ClearAll();
+            }
+
+            // 4. Drone lift over the Gauntlet's middle lane.
+            spawner.DebugForce(Chunk("Hard_Gauntlet"));
+            spawner.Rebuild();
+            yield return new WaitForSeconds(0.2f);
+            int broken1 = pu.ObstaclesShattered;
+            int grabbed0 = carrier != null ? carrier.packagesCollected : 0, missedD0 = carrier != null ? carrier.missedDeliveries : 0;
+            while (player.CurrentLane != 1) { player.RequestLaneChange(1); yield return null; }   // Packages + DUCK signs + blocks in this lane.
+            pu.Activate(PowerUpType.ExpressDroneLift);
+            float maxY = 0f;
+            shot = false;
+            for (float t = 0f; t < 3.4f && !player.IsCrashed; t += Time.deltaTime)
+            {
+                maxY = Mathf.Max(maxY, player.transform.position.y);
+                if (!shot && t > 1.5f) { Shot("powerup_drone"); shot = true; }
+                yield return null;
+            }
+            spawner.DebugForce(Chunk("Easy_OpenRoad"));
+            spawner.Rebuild();
+            yield return new WaitUntil(() => player.IsCrashed || (!pu.IsActive(PowerUpType.ExpressDroneLift) && player.IsGrounded));
+            Log($"drone lift (right lane of the Gauntlet): max height {maxY:0.00} m, crashed {player.IsCrashed}, obstacles touched {pu.ObstaclesShattered - broken1}, " +
+                $"tether grabbed {(carrier != null ? carrier.packagesCollected - grabbed0 : 0)} packages, missed +{(carrier != null ? carrier.missedDeliveries - missedD0 : 0)}, landed {player.IsGrounded}, lift after {player.LiftHeight:0.0}");
+            if (player.IsCrashed) yield break;
+
+            // 4b. Drone tether: hover down the right lane of open road (package spots at z 6/9/12 of every chunk).
+            if (carrier != null)
+            {
+                yield return new WaitForSeconds(1.5f);   // Chunks ahead get their packages.
+                int g0 = carrier.packagesCollected;
+                pu.Activate(PowerUpType.ExpressDroneLift);
+                yield return new WaitForSeconds(5.8f);
+                Log($"drone tether (right lane, open road, 6 s hover): grabbed {carrier.packagesCollected - g0} packages from {player.transform.position.y:0.0} m up");
+                yield return new WaitUntil(() => player.IsCrashed || (!pu.IsActive(PowerUpType.ExpressDroneLift) && player.IsGrounded));
+            }
+
+            // 5. Double Tips: chase packages (singles only) and compare tips per delivered package.
+            if (director != null && carrier != null)
+            {
+                float chance0 = director.DoubleChance;
+                director.DoubleChance = 0f;
+                spawner.Rebuild();
+                yield return null;
+                int tips0 = carrier.deliveredTips, dels0 = carrier.deliveriesMade;
+                float travelled = 0f, lastZ = player.transform.position.z;
+                while (travelled < 200f && !player.IsCrashed)
+                {
+                    if (!pu.IsActive(PowerUpType.DoubleTipMultiplier)) pu.Activate(PowerUpType.DoubleTipMultiplier);
+                    int want = director.TargetLane ?? player.CurrentLane;
+                    if (want != player.CurrentLane) player.RequestLaneChange(want - player.CurrentLane);
+                    float dz = player.transform.position.z - lastZ; if (dz > 0f) travelled += dz; lastZ = player.transform.position.z;
+                    yield return null;
+                }
+                yield return new WaitForSeconds(0.6f);
+                int dels = carrier.deliveriesMade - dels0, tips = carrier.deliveredTips - tips0;
+                pu.ClearAll();
+                Log($"double tips: {dels} deliveries -> {tips} tips ({(dels > 0 ? (float)tips / dels : 0f):0.0} per delivery), tip multiplier after clear {carrier.TipMultiplier}");
+                director.DoubleChance = chance0;
+            }
+
+            // 6. A real ? box: switch one on ahead, steer into it.
+            MysteryParcel parcel = null;
+            foreach (var seg in spawner.ActiveSegments)
+            {
+                if (seg.StartZ < player.transform.position.z + 25f) continue;
+                foreach (var slot in seg.MysterySlots)
+                {
+                    if (slot == null) continue;
+                    slot.gameObject.SetActive(true);
+                    parcel = slot.GetComponentInChildren<MysteryParcel>(true);
+                    break;
+                }
+                if (parcel != null) break;
+            }
+            if (parcel == null) { Log("mystery parcel: FAIL no ? spot ahead"); yield break; }
+            int lane = Mathf.RoundToInt(parcel.transform.position.x / player.LaneWidth);
+            while (player.CurrentLane != lane) { player.RequestLaneChange(lane - player.CurrentLane); yield return null; }
+            shot = false;
+            t0 = Time.time;
+            while (!parcel.IsCollected && parcel.transform.position.z > player.transform.position.z - 2f && Time.time - t0 < 8f && !player.IsCrashed)
+            {
+                if (!shot && parcel.transform.position.z - player.transform.position.z < 14f) { Shot("mystery_parcel"); shot = true; }
+                yield return null;
+            }
+            yield return null;
+            Log($"mystery parcel: collected {parcel.IsCollected}, gave {(parcel.IsCollected ? PowerUpManager.DisplayName(parcel.LastGiven) : "-")}, HUD '{pu.Summary.Replace('\n', '|')}'");
+            yield return new WaitForSeconds(0.3f);
+            Shot("mystery_hud");
+            yield return null;   // The capture happens at the end of the frame: clear after it.
+            pu.ClearAll();
+            Log($"power-ups cleared: any active {pu.AnyActive}, speed x{player.SpeedMultiplier:0.00}, lift {player.LiftHeight:0.0}, tips x{(carrier != null ? carrier.TipMultiplier : 1)}");
+            while (player.CurrentLane != 0) { player.RequestLaneChange(-player.CurrentLane); yield return null; }
+        }
+
         private IEnumerator RampTest()
         {
             spawner.DebugForce(Chunk("Medium_Overpass"));
@@ -301,6 +464,15 @@ namespace DeliveryDriver.Dev
             Shot("crash_wipeout");
             Log($"wipeout body flung: {(body == null ? "no body" : $"{Vector3.Distance(body.position, player.transform.position):0.0} m from the player")}");
             yield return new WaitForSeconds(0.3f);
+        }
+
+        /// <summary>Parent a test object to the chunk under it, so the floating-origin shift moves it with the track.</summary>
+        private GameObject OnTrack(GameObject go)
+        {
+            float z = go.transform.position.z;
+            foreach (var seg in spawner.ActiveSegments)
+                if (z >= seg.StartZ && z < seg.EndZ) { go.transform.SetParent(seg.transform, true); break; }
+            return go;
         }
 
         private GameObject SpawnBox(bool breakable, Vector3 pos, Vector3 size)

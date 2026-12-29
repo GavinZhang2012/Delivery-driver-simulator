@@ -89,6 +89,13 @@ namespace DeliveryDriver.Player
         [SerializeField, Min(0f)] private float wipeoutUpImpulse = 6f;
         [SerializeField, Min(0f)] private float wipeoutSpin = 12f;
 
+        [Header("Lift (Express Drone power-up)")]
+        [Tooltip("What the drone measures its hover height from (the road, ramps and platforms, not obstacle tops).")]
+        [SerializeField] private LayerMask liftGroundMask = 0;
+        [Tooltip("How quickly the drone climbs to / holds its hover height.")]
+        [SerializeField, Min(0.5f)] private float liftResponse = 5f;
+        [SerializeField, Min(1f)] private float liftMaxRise = 14f;
+
         [Header("Theme")]
         [SerializeField] private TrackTheme startingTheme;
 
@@ -132,6 +139,18 @@ namespace DeliveryDriver.Player
         public MovementModifiers Modifiers => mods;
         public float LaneWidth => laneWidth;
         public float LaneX(int lane) => Mathf.Clamp(lane, -1, 1) * laneWidth;
+
+        // ---------------------------------------------------------------- power-up hooks (all neutral by default)
+        /// <summary>
+        /// Asked before a hazard hit ends the run (obstacle, hit normal). Return true if the hit was
+        /// absorbed (shield, invincibility). Null = every hit crashes, as normal.
+        /// </summary>
+        public Func<Obstacle, Vector3, bool> HitInterceptor { get; set; }
+        /// <summary>x Forward speed on top of the speed curve (1 = normal).</summary>
+        public float SpeedMultiplier { get; set; } = 1f;
+        /// <summary>Hover this high above the road (0 = off: normal gravity, jumps and slides).</summary>
+        public float LiftHeight { get; set; }
+        public bool IsLifted => LiftHeight > 0f;
 
         // ---------------------------------------------------------------- internals
         private const float GroundedStickVelocity = -2f;
@@ -202,8 +221,12 @@ namespace DeliveryDriver.Player
             bool grounded = IsGrounded;
             if (grounded) { lastGroundedTime = Time.time; jumpedSinceGrounded = false; }
 
-            HandleJumpAndSlide(ref grounded);
-            ApplyGravity(dt, grounded);
+            if (IsLifted) LiftVertical();
+            else
+            {
+                HandleJumpAndSlide(ref grounded);
+                ApplyGravity(dt, grounded);
+            }
             UpdateLateral(dt);
             if (IsPunching) PunchSweep();
 
@@ -258,7 +281,7 @@ namespace DeliveryDriver.Player
         {
             if (!IsRunning) return;
             RunTime += dt;
-            ForwardSpeed = SpeedLock > 0f ? SpeedLock : SpeedAt(RunTime);
+            ForwardSpeed = (SpeedLock > 0f ? SpeedLock : SpeedAt(RunTime)) * Mathf.Max(0f, SpeedMultiplier);
             Distance += ForwardSpeed * dt;
         }
 
@@ -417,6 +440,28 @@ namespace DeliveryDriver.Player
             }
         }
 
+        /// <summary>
+        /// Drone lift: no gravity, jumps or slides; vertical speed eases toward LiftHeight above the
+        /// road (checked a little ahead too, so ramps and platforms are climbed early).
+        /// </summary>
+        private void LiftVertical()
+        {
+            jumpRequestTime = slideRequestTime = -99f;
+            fastFalling = false;
+            if (IsSliding) EndSlide();
+            float ahead = ForwardSpeed * 0.35f;
+            float road = Mathf.Max(RoadHeightAt(0f), RoadHeightAt(ahead));
+            float target = road + LiftHeight;
+            verticalVelocity = Mathf.Clamp((target - transform.position.y) * liftResponse, -liftMaxRise * 0.6f, liftMaxRise);
+        }
+
+        private float RoadHeightAt(float zAhead)
+        {
+            LayerMask mask = liftGroundMask.value != 0 ? liftGroundMask : groundMask;
+            Vector3 origin = new Vector3(transform.position.x, transform.position.y + 0.5f, transform.position.z + zAhead);
+            return Physics.Raycast(origin, Vector3.down, out RaycastHit hit, 60f, mask, QueryTriggerInteraction.Ignore) ? hit.point.y : LastGroundY;
+        }
+
         /// <summary>Keeps the controller on the surface when running down a wedge or over a crest.</summary>
         private bool SnapToGround()
         {
@@ -510,6 +555,7 @@ namespace DeliveryDriver.Player
             // A punch only saves you from a head-on hit with something punchable.
             bool headOn = Vector3.Dot(hit.normal, Vector3.back) >= headOnThreshold;
             if (headOn && IsPunching && obstacle is IPunchable p && p.CanBePunched) { p.Punch(Vector3.forward); return; }
+            if (HitInterceptor != null && HitInterceptor(obstacle, hit.normal)) return;   // Power-up absorbed it.
 
             // Any other contact (head-on, side-swipe while changing lanes, bonk from below) ends the run.
             Crash(headOn ? obstacle.CrashReason : $"{obstacle.CrashReason} (side-swiped it)", hit.normal);
