@@ -157,39 +157,46 @@ namespace DeliveryDriver.Dev
         }
 
         /// <summary>
-        /// Every slot on: Easy_OpenRoad has packages in the right lane (z 6-12) and a right-side house
-        /// at z 28, so holding the right lane should collect 3 and deliver 1 per chunk.
+        /// Dense deliveries on plain road (Easy_OpenRoad: package spots in the left/right lanes):
+        ///   A. 280 m chasing the nearest package  -> lots collected and delivered, few misses
+        ///   B. 160 m holding the middle lane      -> every package missed, score drops
         /// </summary>
         private IEnumerator DeliveryTest()
         {
             var carrier = player.GetComponent<DeliveryCarrier>();
-            if (carrier == null) { Log("delivery: FAIL no DeliveryCarrier on the player"); yield break; }
-            TrackSegment.DebugAllSlotsOn = true;
+            var director = spawner.GetComponent<DeliveryDirector>();
+            if (carrier == null || director == null) { Log("delivery: FAIL DeliveryCarrier or DeliveryDirector missing"); yield break; }
             spawner.DebugForce(Chunk("Easy_OpenRoad"));
             spawner.Rebuild();
-            player.RequestLaneChange(+1);
-            int startTips = carrier.deliveredTips, startCollected = carrier.packagesCollected;
-            int thrown = 0;
-            bool shot = false;
-            System.Action<DeliveryTarget> onThrow = _ => thrown++;
-            carrier.PackageThrown += onThrow;
-            float z0 = player.transform.position.z, t0 = Time.time;
-            while (player.transform.position.z < z0 + 130f && Time.time - t0 < 15f && !player.IsCrashed)
+            carrier.score = 2000;   // Room for penalties to show.
+            yield return null;
+
+            string[] modes = { "chase packages", "hold middle lane" };
+            float[] lengths = { 280f, 160f };
+            for (int m = 0; m < modes.Length; m++)
             {
-                if (!shot && carrier.InFlight > 0 && thrown > 0) { yield return new WaitForSeconds(0.15f); Shot("delivery_throw"); shot = true; }
-                yield return null;
+                int got0 = carrier.packagesCollected, tips0 = carrier.deliveredTips, missed0 = carrier.missedDeliveries, score0 = carrier.score;
+                float z0 = player.transform.position.z, t0 = Time.time;
+                bool shot = false;
+                int maxOpen = 0;
+                while (player.transform.position.z < z0 + lengths[m] && Time.time - t0 < 30f && !player.IsCrashed)
+                {
+                    int want = m == 0 ? director.TargetLane ?? player.CurrentLane : 0;
+                    if (want != player.CurrentLane) player.RequestLaneChange(want - player.CurrentLane);
+                    maxOpen = Mathf.Max(maxOpen, director.OpenOrders);
+                    if (m == 0 && !shot && carrier.InFlight > 0) { Shot("delivery_throw"); shot = true; }
+                    yield return null;
+                }
+                yield return new WaitForSeconds(0.6f);   // Let throws land.
+                Log($"delivery '{modes[m]}' over {lengths[m]:0} m: collected {carrier.packagesCollected - got0}, delivered +{carrier.deliveredTips - tips0}, " +
+                    $"missed +{carrier.missedDeliveries - missed0}, score {score0} -> {carrier.score}, open orders up to {maxOpen}, crashed {player.IsCrashed}");
             }
-            yield return new WaitForSeconds(0.6f);   // Let the last throw land.
-            carrier.PackageThrown -= onThrow;
-            Log($"delivery: collected {carrier.packagesCollected - startCollected}, thrown {thrown}, tips +{carrier.deliveredTips - startTips}, " +
-                $"carrying {carrier.carriedPackages}, score {carrier.score}, crashed {player.IsCrashed}");
+            Log($"delivery: StartDeliveryNow -> {director.StartDeliveryNow()}, status '{director.Status}'");
             carrier.AddPackages(5);
             Log($"delivery: +5 test packages -> carrying {carrier.carriedPackages}");
             carrier.AddPackages(-carrier.carriedPackages);
-            player.RequestLaneChange(-1);
-            TrackSegment.DebugAllSlotsOn = false;
+            while (player.CurrentLane != 0) { player.RequestLaneChange(-player.CurrentLane); yield return null; }
         }
-
         /// <summary>Spawns a Choice Tunnel ahead and drives through the right-lane gate (Zero-G).</summary>
         private IEnumerator ChoiceTunnelTest()
         {

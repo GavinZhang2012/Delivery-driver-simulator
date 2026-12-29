@@ -15,6 +15,8 @@ namespace DeliveryDriver.UI
 
         private GUIStyle style, big;
         private DeliveryDriver.Player.DeliveryCarrier carrier;
+        private DeliveryDriver.Track.DeliveryDirector director;
+        private GUIStyle order, missed;
 
         private void OnGUI()
         {
@@ -28,10 +30,25 @@ namespace DeliveryDriver.UI
 
             var p = run.Player;
             if (carrier == null) carrier = p.GetComponent<DeliveryDriver.Player.DeliveryCarrier>();
+            if (director == null && run.Spawner != null) director = run.Spawner.GetComponent<DeliveryDriver.Track.DeliveryDirector>();
             string delivery = carrier == null ? "" :
                 $"Carrying  {carrier.carriedPackages} package(s)\n" +
-                $"Tips      {carrier.deliveredTips}   ({carrier.deliveriesMade} delivered)\n" +
+                $"Tips      {carrier.deliveredTips}   ({carrier.deliveriesMade} delivered, {carrier.missedDeliveries} missed)\n" +
                 $"Score     {carrier.score}\n";
+
+            // Current order, top centre; a red banner for a moment after a miss.
+            if (order == null)
+            {
+                order = new GUIStyle(style) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                missed = new GUIStyle(order) { fontSize = 30 };
+                missed.normal.textColor = new Color(1f, 0.3f, 0.25f);
+            }
+            if (director != null && !p.IsCrashed)
+            {
+                GUI.Label(new Rect(0, 12, Screen.width, 34), director.Status, order);
+                if (Time.time - director.LastMissTime < 1.8f)
+                    GUI.Label(new Rect(0, 50, Screen.width, 80), $"MISSED DELIVERY  -{director.MissPenalty}\n<size=20>{director.LastMissReason}</size>", missed);
+            }
             var theme = p.CurrentTheme;
             var seg = run.Spawner.CurrentSegment;
             string lane = p.CurrentLane < 0 ? "Left (-1)" : p.CurrentLane > 0 ? "Right (1)" : "Middle (0)";

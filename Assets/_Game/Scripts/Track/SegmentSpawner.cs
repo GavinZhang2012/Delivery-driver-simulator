@@ -69,6 +69,14 @@ namespace DeliveryDriver.Track
         private bool debugCycle;
         private int debugCycleIndex;
 
+        /// <summary>A chunk was laid on the track (after its OnSpawned reset).</summary>
+        public event System.Action<TrackSegment> SegmentPlaced;
+        /// <summary>A chunk is about to go back to its pool.</summary>
+        public event System.Action<TrackSegment> SegmentRecycled;
+        /// <summary>The whole track is about to be cleared and re-laid.</summary>
+        public event System.Action Rebuilding;
+
+        /// <summary>Active chunks in track order (nearest first).</summary>
         public IReadOnlyList<TrackSegment> ActiveSegments => active;
         public IReadOnlyList<TrackSegment> SegmentPrefabs => segmentPrefabs;
         public SegmentDifficulty CurrentDifficultyCap { get; private set; }
@@ -122,6 +130,7 @@ namespace DeliveryDriver.Track
         /// <summary>Clears the track and lays a fresh one from just behind the player.</summary>
         public void Rebuild()
         {
+            Rebuilding?.Invoke();
             for (int i = active.Count - 1; i >= 0; i--) Recycle(i);
             lastPrefab = null;
             float pz = player != null ? player.transform.position.z : 0f;
@@ -226,11 +235,13 @@ namespace DeliveryDriver.Track
             active.Add(seg);
             nextStartZ += seg.ChunkLength;
             lastPrefab = prefab;
+            SegmentPlaced?.Invoke(seg);
         }
 
         private void Recycle(int index)
         {
             TrackSegment seg = active[index];
+            SegmentRecycled?.Invoke(seg);
             active.RemoveAt(index);
             seg.gameObject.SetActive(false);
             pools[seg.SourcePrefab].Enqueue(seg);

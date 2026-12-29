@@ -27,19 +27,11 @@ namespace DeliveryDriver.Track
         [SerializeField, Min(FlatZone * 2f)] private float chunkLength = 40f;
         [SerializeField] private SegmentDifficulty difficulty = SegmentDifficulty.Easy;
 
-        [Header("Spawn Slots (randomly toggled each spawn)")]
-        [Tooltip("Tip / Delivery Star spawn markers.")]
-        [SerializeField] private Transform[] tipSlots = new Transform[0];
-        [SerializeField, Range(0f, 1f)] private float tipSlotChance = 0.6f;
-        [Tooltip("Priority Mystery Parcel (item box) spawn markers.")]
-        [SerializeField] private Transform[] itemBoxSlots = new Transform[0];
-        [SerializeField, Range(0f, 1f)] private float itemBoxSlotChance = 0.25f;
-        [Tooltip("Rows of PackagePickups.")]
+        [Header("Delivery Spots (packages hidden until the DeliveryDirector uses them; houses always shown)")]
+        [Tooltip("Possible package positions (each slot holds one PackagePickup).")]
         [SerializeField] private Transform[] packageSlots = new Transform[0];
-        [SerializeField, Range(0f, 1f)] private float packageSlotChance = 0.8f;
-        [Tooltip("House/Porch DeliveryTargets beside the road.")]
+        [Tooltip("Possible House/Porch positions (each slot is a DeliveryTarget).")]
         [SerializeField] private Transform[] houseSlots = new Transform[0];
-        [SerializeField, Range(0f, 1f)] private float houseSlotChance = 0.65f;
 
         [Header("Theme Tint")]
         [Tooltip("Road surfaces recoloured per map.")]
@@ -47,15 +39,12 @@ namespace DeliveryDriver.Track
 
         public float ChunkLength => chunkLength;
         public SegmentDifficulty Difficulty => difficulty;
-        public Transform[] TipSlots => tipSlots;
-        public Transform[] ItemBoxSlots => itemBoxSlots;
+        public IReadOnlyList<Transform> PackageSlots => packageSlots;
+        public IReadOnlyList<Transform> HouseSlots => houseSlots;
         /// <summary>The prefab this instance came from (the pool key). Set by the spawner.</summary>
         public TrackSegment SourcePrefab { get; set; }
         public float StartZ => transform.position.z;
         public float EndZ => transform.position.z + chunkLength;
-
-        /// <summary>Dev/testing: when true every spawn slot is switched on instead of rolled.</summary>
-        public static bool DebugAllSlotsOn;
 
         private Obstacle[] obstacles;
         private BreakableBarrier[] barriers;
@@ -74,9 +63,9 @@ namespace DeliveryDriver.Track
             houses = GetComponentsInChildren<DeliveryTarget>(true);
         }
 
-        private static void Roll(Transform[] slots, float chance)
+        private static void HideAll(Transform[] slots)
         {
-            foreach (var s in slots) if (s != null) s.gameObject.SetActive(DebugAllSlotsOn || Random.value < chance);
+            foreach (var s in slots) if (s != null) s.gameObject.SetActive(false);
         }
 
         /// <summary>Called by the spawner every time this chunk is placed on the track.</summary>
@@ -88,10 +77,8 @@ namespace DeliveryDriver.Track
             Tint(roadTint);
             foreach (var p in pickups) p.ResetPickup();
             foreach (var h in houses) h.ResetTarget();
-            Roll(tipSlots, tipSlotChance);
-            Roll(itemBoxSlots, itemBoxSlotChance);
-            Roll(packageSlots, packageSlotChance);
-            Roll(houseSlots, houseSlotChance);
+            HideAll(packageSlots);
+            foreach (var s in houseSlots) if (s != null) s.gameObject.SetActive(true);   // Houses line the whole road (red until addressed).
         }
 
         /// <summary>
@@ -129,7 +116,7 @@ namespace DeliveryDriver.Track
             Physics.SyncTransforms();   // In edit mode collider bounds aren't updated until physics syncs.
             foreach (var col in GetComponentsInChildren<Collider>(true))
             {
-                if (col.gameObject == gameObject) continue;
+                if (col.gameObject == gameObject || col.isTrigger) continue;   // Triggers (porch zones, pickups) can't be hit.
                 bool isRoad = System.Array.Exists(roadRenderers, r => r != null && r.gameObject == col.gameObject);
                 if (isRoad || col.name.StartsWith("Curb")) continue;
                 Bounds b = col.bounds;

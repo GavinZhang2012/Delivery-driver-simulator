@@ -144,6 +144,7 @@ namespace DeliveryDriver.EditorTools
             Check("Delivery (DeliveryCarrier)", p != null && p.GetComponent<DeliveryCarrier>() != null);
             Check($"Track (SegmentSpawner){(s != null ? $": {s.SegmentPrefabs.Count} chunks" : "")}", s != null);
             Check("Choice Tunnel prefab", s != null && s.ChoiceTunnelPrefab != null);
+            Check("Deliveries (DeliveryDirector)", s != null && s.GetComponent<DeliveryDirector>() != null);
             Check($"Map themes (TrackTheme): {themesSet}/{themeSlots} assigned", themeSlots > 0 && themesSet == themeSlots);
 
             if (playing && p != null)
@@ -154,7 +155,7 @@ namespace DeliveryDriver.EditorTools
                     $"Map: {map}\n" +
                     $"Speed: {p.ForwardSpeed:0.0} m/s{(p.SpeedLock > 0f ? "  (locked)" : "")}   State: {p.State}\n" +
                     $"Distance: {p.Distance:0} m   Chunk: {(s != null && s.CurrentSegment != null ? s.CurrentSegment.name : "-")}\n" +
-                    (c != null ? $"Carrying: {c.carriedPackages}   Tips: {c.deliveredTips}   Score: {c.score}" : "Carrying: -"),
+                    (c != null ? $"Carrying: {c.carriedPackages}   Tips: {c.deliveredTips}   Missed: {c.missedDeliveries}   Score: {c.score}" : "Carrying: -"),
                     EditorStyles.helpBox);
             }
             else if (!playing)
@@ -219,6 +220,17 @@ namespace DeliveryDriver.EditorTools
                         ? "Choice Tunnel laid just ahead: left = Main Street, middle = Frostbite, right = Zero-G."
                         : "Couldn't spawn the Choice Tunnel.";
             }
+
+            // Deliveries come one at a time, far apart: this skips the wait.
+            var director = r.Spawner != null ? r.Spawner.GetComponent<DeliveryDirector>() : null;
+            using (new EditorGUI.DisabledScope(director == null || r.Player == null || r.Player.IsCrashed))
+            {
+                if (GUILayout.Button(director != null ? "Start Delivery Now" : "Start Delivery Now (no DeliveryDirector)", GUILayout.Height(24f)))
+                    lastAction = director.StartDeliveryNow()
+                        ? "New order: package placed just ahead, its house follows a couple of chunks later."
+                        : "No chunk ahead has a package spot yet. Try again in a second.";
+            }
+            if (director != null && Application.isPlaying) EditorGUILayout.LabelField($"Order: {director.Status}", EditorStyles.miniLabel);
         }
 
         private void DrawPlayerControls(DevRunManager r)

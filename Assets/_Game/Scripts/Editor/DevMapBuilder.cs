@@ -24,7 +24,8 @@ namespace DeliveryDriver.EditorTools
     /// Re-running overwrites the chunk prefabs and the scene, so copy any you hand-edit to a new name first.
     ///
     /// COLOUR GUIDE: grey = road, green = ramps/hills, blue = raised platforms, red = hazards,
-    /// orange-red = punch walls, yellow = Tip / item-box spawn markers.
+    /// orange-red = punch walls, brown = packages, red = houses that need nothing, purple = houses waiting for a package. No gold/coin pickups:
+    /// the only collectibles are deliveries, handed out one at a time by the DeliveryDirector.
     /// </summary>
     public static class DevMapBuilder
     {
@@ -32,7 +33,7 @@ namespace DeliveryDriver.EditorTools
         public const string ScenePath = Root + "/Scenes/DevMap.unity";
 
         /// <summary>Bump when the generated content changes; the editor then regenerates it once (DevMapAutoOpen).</summary>
-        public const int Version = 2;   // 2 = packages, houses, choice tunnel
+        public const int Version = 6;   // 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
         public const string VersionFile = "ProjectSettings/DeliveryDriver_DevMapVersion.txt";
 
         public static bool IsUpToDate =>
@@ -84,6 +85,8 @@ namespace DeliveryDriver.EditorTools
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             if (File.Exists(LegacyScenePath)) AssetDatabase.DeleteAsset(LegacyScenePath);
+            foreach (var old in new[] { "DM_Tip", "DM_ItemBox" })   // Gold Tip / item-box markers were removed.
+                if (File.Exists($"{Root}/Materials/{old}.mat")) AssetDatabase.DeleteAsset($"{Root}/Materials/{old}.mat");
 
             // Assets made AFTER NewScene: opening a scene unloads unreferenced fresh assets.
             var themes = BuildThemes();
@@ -121,6 +124,10 @@ namespace DeliveryDriver.EditorTools
             SetArray(spawner, "segmentPrefabs", chunks.ToArray());
             Set(spawner, "startSegment", chunks[0]);
             Set(spawner, "choiceTunnelPrefab", tunnel);
+            var director = track.AddComponent<DeliveryDirector>();
+            Set(director, "spawner", spawner);
+            Set(director, "player", player);
+            Set(director, "carrier", player.GetComponent<DeliveryCarrier>());
 
             var run = new GameObject("DevRun");
             var manager = run.AddComponent<DevRunManager>();
@@ -147,28 +154,25 @@ namespace DeliveryDriver.EditorTools
 
             // 1. Start / breather chunk: open road and Tip markers.
             var c = new Chunk("Easy_OpenRoad", SegmentDifficulty.Easy);
-            Tips(c, -1, 8f, 18f); Tips(c, 0, 14f, 26f); Tips(c, 1, 22f, 32f);
-            ItemBox(c, 0, 32f);
+
             PackageRow(c, 1, 0f, 6f, 9f, 12f); PackageRow(c, -1, 0f, 22f, 25f, 28f);
-            House(c, -1, 12f); House(c, 1, 28f);
+            Houses(c);
             list.Add(c.Save());
 
             // 2. Jump practice.
             c = new Chunk("Easy_Hurdles", SegmentDifficulty.Easy);
             Low(c, 0, 12f);
             Low(c, -1, 26f); Low(c, 1, 26f);
-            Tips(c, 0, 16f, 24f, 1f); Tips(c, -1, 9f, 15f, 2.2f);
             PackageRow(c, 1, 0f, 8f, 11f, 14f); PackageRow(c, 0, 0f, 29f, 32f);
-            House(c, -1, 28f); House(c, 1, 14f);
+            Houses(c);
             list.Add(c.Save());
 
             // 3. Slide practice.
             c = new Chunk("Easy_DuckSigns", SegmentDifficulty.Easy);
             High(c, -1, 12f); High(c, 0, 12f);
             High(c, 1, 26f); Low(c, 0, 26f);
-            Tips(c, 1, 8f, 16f); ItemBox(c, -1, 22f);
             PackageRow(c, -1, 0f, 16f, 19f); PackageRow(c, 1, 0f, 30f, 33f);
-            House(c, -1, 28f); House(c, 1, 12f);
+            Houses(c);
             list.Add(c.Save());
 
             // 4. Weave between blocks.
@@ -176,9 +180,8 @@ namespace DeliveryDriver.EditorTools
             Block(c, -1, 8f); Block(c, 0, 8f);
             Block(c, 0, 28f); Block(c, 1, 28f);
             Low(c, -1, 34f);
-            Tips(c, 1, 5f, 11f); Tips(c, -1, 16f, 24f);
-            PackageRow(c, 0, 0f, 15f, 18f, 21f);
-            House(c, 1, 12f); House(c, -1, 28f);
+            PackageRow(c, 0, 0f, 15f, 18f, 21f); PackageRow(c, -1, 0f, 17f, 23f);
+            Houses(c);
             list.Add(c.Save());
 
             // 5. Overpass: ramp up, raised platform with a block, ramp down.
@@ -187,9 +190,8 @@ namespace DeliveryDriver.EditorTools
             Platform(c, 12f, 28f, 2f, 0f, LaneWidth * 3f);
             Wedge(c, "RampDown", 36f, 28f, 2f, 0f, LaneWidth * 3f, "Ramp");
             Block(c, 0, 20f, 2f);
-            Tips(c, -1, 14f, 26f, 3f); Tips(c, 1, 14f, 26f, 3f);
-            PackageRow(c, 0, 2f, 24f, 27f);
-            House(c, -1, 30f); House(c, 1, 30f);
+            PackageRow(c, 0, 2f, 24f, 27f); PackageRow(c, -1, 2f, 15f, 22f); PackageRow(c, 1, 2f, 15f, 22f);
+            Houses(c);
             list.Add(c.Save());
 
             // 6. Rolling hill with blocks on the crest: centre lane is the way through.
@@ -197,11 +199,10 @@ namespace DeliveryDriver.EditorTools
             Wedge(c, "HillUp", 4f, 20f, 1.5f, 0f, LaneWidth * 3f, "Ramp");
             Wedge(c, "HillDown", 36f, 20f, 1.5f, 0f, LaneWidth * 3f, "Ramp");
             Block(c, -1, 20f, 1f); Block(c, 1, 20f, 1f);
-            Tips(c, 0, 10f, 30f, 2.4f);
-            ItemBox(c, 0, 20f, 2.8f);
+
             PackageRow(c, -1, z => (z - 4f) / 16f * 1.5f, 8f, 11f, 14f);
             PackageRow(c, 1, z => (36f - z) / 16f * 1.5f, 26f, 29f, 32f);
-            House(c, 1, 12f); House(c, -1, 28f);
+            Houses(c);
             list.Add(c.Save());
 
             // 7. Parked delivery truck in the centre lane: ride it, or dodge the side-lane hazards.
@@ -211,9 +212,8 @@ namespace DeliveryDriver.EditorTools
             Reason(truck.AddComponent<Obstacle>(), "Rear-ended a fellow courier");
             High(c, -1, 14f); Low(c, -1, 27f);
             Block(c, 1, 18f); High(c, 1, 30f);
-            Tips(c, 0, 13f, 33f, 3.2f);
             PackageRow(c, -1, 0f, 18f, 21f); PackageRow(c, 1, 0f, 22f, 25f);
-            House(c, -1, 30f); House(c, 1, 10f);
+            Houses(c);
             list.Add(c.Save());
 
             // 8. Main Street punch wall (hidden on maps without Punch), then a mixed row.
@@ -221,9 +221,8 @@ namespace DeliveryDriver.EditorTools
             var wall = Box("BreakableBarrier", c.Obstacles, new Vector3(0f, 2.5f, 14f), new Vector3(LaneWidth * 3f + 0.6f, 5f, 0.6f), "Breakable", obstacleLayer);
             Reason(wall.AddComponent<BreakableBarrier>(), "Failed to punch through a load-bearing plot device");
             Block(c, -1, 28f); High(c, 0, 28f); Low(c, 1, 28f);
-            Tips(c, 0, 18f, 24f);
             PackageRow(c, -1, 0f, 18f, 21f, 24f); PackageRow(c, 1, 0f, 31f, 34f);
-            House(c, 1, 20f); House(c, -1, 32f);
+            Houses(c);
             list.Add(c.Save());
 
             // 9. Gauntlet: jump, slide, switch, jump.
@@ -232,9 +231,8 @@ namespace DeliveryDriver.EditorTools
             Low(c, -1, 6f); Low(c, 0, 6f); Low(c, 1, 6f);
             High(c, -1, 21f); Block(c, 0, 21f); High(c, 1, 21f);
             Block(c, -1, 34f); Low(c, 0, 34f); Block(c, 1, 34f);
-            ItemBox(c, 0, 28f);
             PackageRow(c, -1, 0f, 12f, 15f); PackageRow(c, 1, 0f, 12f, 15f);
-            House(c, -1, 28f); House(c, 1, 28f);
+            Houses(c);
             list.Add(c.Save());
 
             return list;
@@ -291,6 +289,7 @@ namespace DeliveryDriver.EditorTools
                     text.GetComponent<MeshRenderer>().sharedMaterial = font.material;
                 }
             }
+            Houses(c);   // The street carries on past the tunnel.
             return c.Save();
         }
 
@@ -302,8 +301,6 @@ namespace DeliveryDriver.EditorTools
             public readonly TrackSegment Segment;
             public readonly Transform Geometry, Obstacles, Slots;
             public readonly List<Renderer> Road = new List<Renderer>();
-            public readonly List<Transform> TipSlots = new List<Transform>();
-            public readonly List<Transform> ItemSlots = new List<Transform>();
             public readonly List<Transform> PackageSlots = new List<Transform>();
             public readonly List<Transform> HouseSlots = new List<Transform>();
 
@@ -335,8 +332,6 @@ namespace DeliveryDriver.EditorTools
             public TrackSegment Save()
             {
                 SetArray(Segment, "roadRenderers", Road.ToArray());
-                SetArray(Segment, "tipSlots", TipSlots.ToArray());
-                SetArray(Segment, "itemBoxSlots", ItemSlots.ToArray());
                 SetArray(Segment, "packageSlots", PackageSlots.ToArray());
                 SetArray(Segment, "houseSlots", HouseSlots.ToArray());
                 foreach (var p in Segment.Validate()) Debug.LogWarning($"[DevMapBuilder] {Name}: {p}");
@@ -368,34 +363,19 @@ namespace DeliveryDriver.EditorTools
         private static void Platform(Chunk c, float z0, float z1, float height, float x, float width) =>
             Box("Platform", c.Geometry, new Vector3(x, height * 0.5f, (z0 + z1) * 0.5f), new Vector3(width, height, z1 - z0), "Platform", groundLayer);
 
-        /// <summary>A row of small yellow Tip markers in one lane: one spawn slot, toggled as a group.</summary>
-        private static void Tips(Chunk c, int lane, float z0, float z1, float y = 1f)
-        {
-            var slot = new GameObject($"TipSlot_L{lane}_{z0:0}").transform;
-            slot.SetParent(c.Slots, false);
-            for (float z = z0; z <= z1 + 0.01f; z += 2f)
-                Prim(PrimitiveType.Cube, "Tip", slot, new Vector3(LX(lane), y, z), new Vector3(0.35f, 0.35f, 0.35f), "Tip").transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
-            c.TipSlots.Add(slot);
-        }
-
-        /// <summary>A yellow item-box (Priority Mystery Parcel) spawn marker.</summary>
-        private static void ItemBox(Chunk c, int lane, float z, float y = 1.2f)
-        {
-            var slot = new GameObject($"ItemBoxSlot_L{lane}_{z:0}").transform;
-            slot.SetParent(c.Slots, false);
-            Prim(PrimitiveType.Cube, "ItemBox", slot, new Vector3(LX(lane), y, z), new Vector3(0.8f, 0.8f, 0.8f), "ItemBox");
-            c.ItemSlots.Add(slot);
-        }
-
-        /// <summary>A row of brown/yellow package pickups in one lane: one spawn slot, toggled as a group.</summary>
+        /// <summary>
+        /// Possible package positions in one lane, each its own spawn slot. They all start hidden;
+        /// the DeliveryDirector switches on at most one at a time.
+        /// </summary>
         private static void PackageRow(Chunk c, int lane, float groundY, params float[] zs) => PackageRow(c, lane, _ => groundY, zs);
 
         private static void PackageRow(Chunk c, int lane, System.Func<float, float> groundAt, params float[] zs)
         {
-            var slot = new GameObject($"PackageSlot_L{lane}_{zs[0]:0}").transform;
-            slot.SetParent(c.Slots, false);
             foreach (float z in zs)
             {
+                var slot = new GameObject($"PackageSpot_L{lane}_{z:0}").transform;
+                slot.SetParent(c.Slots, false);
+                c.PackageSlots.Add(slot);
                 var root = new GameObject("Package") { layer = pickupLayer };
                 root.transform.SetParent(slot, false);
                 root.transform.localPosition = new Vector3(LX(lane), groundAt(z) + 0.6f, z);
@@ -409,12 +389,25 @@ namespace DeliveryDriver.EditorTools
                 Prim(PrimitiveType.Cube, "Tape", visual, Vector3.zero, new Vector3(0.57f, 0.47f, 0.14f), "Tape");
                 Set(root.AddComponent<PackagePickup>(), "visual", visual);
             }
-            c.PackageSlots.Add(slot);
         }
 
         /// <summary>
-        /// A purple House/Porch just outside the road edge (side -1 = left, +1 = right). Its trigger
-        /// zone and lilac drop strip cover that side's outer lane.
+        /// A full street: a house every 8 m on both sides (z 4, 12, 20, 28, 36), so the spacing carries
+        /// on seamlessly into the next chunk. All red; the DeliveryDirector turns its addresses purple.
+        /// </summary>
+        private static void Houses(Chunk c)
+        {
+            foreach (float z in new[] { 4f, 12f, 20f, 28f, 36f })
+            {
+                House(c, -1, z);
+                House(c, 1, z);
+            }
+        }
+
+        /// <summary>
+        /// A House/Porch just outside the road edge (side -1 = left, +1 = right). Built red (wants
+        /// nothing), with its porch zone and lilac band off. When it becomes an address it turns
+        /// purple and the zone/band cover the whole road width, so any lane delivers.
         /// </summary>
         private static void House(Chunk c, int side, float z)
         {
@@ -425,22 +418,27 @@ namespace DeliveryDriver.EditorTools
 
             var zone = root.gameObject.AddComponent<BoxCollider>();
             zone.isTrigger = true;
-            zone.center = new Vector3(4.3f, 3.5f, 0f);    // World x 7.0 .. 1.6 from centre: the outer lane (even on platforms / mid-jump).
-            zone.size = new Vector3(5.4f, 7f, 8f);
+            zone.center = new Vector3(7.725f, 3.5f, 0f);  // From the porch across the WHOLE road: any lane delivers (even on platforms / mid-jump).
+            zone.size = new Vector3(12.25f, 7f, 8f);
+            zone.enabled = false;
 
-            var house = Prim(PrimitiveType.Cube, "House", root, new Vector3(0f, 1.25f, 0f), new Vector3(3f, 3.5f, 3.4f), "House");
-            var roofA = WedgeObject("Roof", root, new Vector3(-1.7f, 3f, 0f), Quaternion.Euler(0f, 90f, 0f), new Vector3(3.6f, 1.3f, 1.7f), "Roof");
-            var roofB = WedgeObject("Roof", root, new Vector3(1.7f, 3f, 0f), Quaternion.Euler(0f, -90f, 0f), new Vector3(3.6f, 1.3f, 1.7f), "Roof");
+            var house = Prim(PrimitiveType.Cube, "House", root, new Vector3(0f, 1.25f, 0f), new Vector3(3f, 3.5f, 3.4f), "HouseRed");
+            var roofA = WedgeObject("Roof", root, new Vector3(-1.7f, 3f, 0f), Quaternion.Euler(0f, 90f, 0f), new Vector3(3.6f, 1.3f, 1.7f), "RoofRed");
+            var roofB = WedgeObject("Roof", root, new Vector3(1.7f, 3f, 0f), Quaternion.Euler(0f, -90f, 0f), new Vector3(3.6f, 1.3f, 1.7f), "RoofRed");
             Prim(PrimitiveType.Cube, "Door", root, new Vector3(1.52f, 0.95f, 0f), new Vector3(0.06f, 1.6f, 1f), "Door");
-            var porch = Prim(PrimitiveType.Cube, "Porch", root, new Vector3(1.95f, 0.1f, 0f), new Vector3(0.9f, 0.2f, 1.8f), "Porch");
-            Prim(PrimitiveType.Cube, "DropZone", root, new Vector3(5.6f, 0.012f, 0f), new Vector3(2.4f, 0.02f, 7.6f), "DropZone");
+            var porch = Prim(PrimitiveType.Cube, "Porch", root, new Vector3(1.95f, 0.1f, 0f), new Vector3(0.9f, 0.2f, 1.8f), "PorchRed");
+            var band = Prim(PrimitiveType.Cube, "DropZone", root, new Vector3(8.6f, 0.012f, 0f), new Vector3(RoadWidth - 1.2f, 0.02f, 7.6f), "DropZone");   // Band across the road.
+            band.SetActive(false);
             var landing = new GameObject("LandingPoint").transform;
             landing.SetParent(root, false);
             landing.localPosition = new Vector3(1.95f, 0.45f, 0f);
 
             var target = root.gameObject.AddComponent<DeliveryTarget>();
             Set(target, "landingPoint", landing);
+            Set(target, "dropZone", band);
             SetArray(target, "flashRenderers", new[] { house.GetComponent<Renderer>(), roofA.GetComponent<Renderer>(), roofB.GetComponent<Renderer>(), porch.GetComponent<Renderer>() });
+            SetArray(target, "targetMaterials", new[] { Mat("House"), Mat("Roof"), Mat("Roof"), Mat("Porch") });
+            SetArray(target, "plainMaterials", new[] { Mat("HouseRed"), Mat("RoofRed"), Mat("RoofRed"), Mat("PorchRed") });
             c.HouseSlots.Add(root);
         }
 
@@ -656,13 +654,14 @@ namespace DeliveryDriver.EditorTools
                 "High" => new Color(1f, 0.45f, 0.42f),          // light red: slide under
                 "Block" => new Color(0.62f, 0.06f, 0.06f),      // dark red: dodge
                 "Breakable" => new Color(0.92f, 0.35f, 0.1f),   // orange-red: punch through
-                "Tip" => new Color(1f, 0.88f, 0.1f),            // yellow: Tip markers
-                "ItemBox" => new Color(1f, 0.72f, 0.05f),       // amber-yellow: item box markers
                 "Driver" => new Color(0.22f, 0.22f, 0.24f),
                 "Head" => new Color(0.5f, 0.5f, 0.52f),
                 "Package" => new Color(0.6f, 0.4f, 0.2f),       // cardboard brown: packages
-                "Tape" => new Color(1f, 0.85f, 0.15f),          // yellow parcel tape
-                "House" => new Color(0.52f, 0.34f, 0.78f),      // purple: delivery houses
+                "Tape" => new Color(0.9f, 0.86f, 0.76f),        // pale parcel tape (no gold anywhere)
+                "House" => new Color(0.52f, 0.34f, 0.78f),      // purple: a house waiting for one of your packages
+                "HouseRed" => new Color(0.72f, 0.2f, 0.17f),    // red: houses that don't need anything
+                "RoofRed" => new Color(0.42f, 0.11f, 0.09f),
+                "PorchRed" => new Color(0.88f, 0.6f, 0.55f),
                 "Roof" => new Color(0.32f, 0.2f, 0.5f),
                 "Door" => new Color(0.2f, 0.12f, 0.3f),
                 "Porch" => new Color(0.78f, 0.68f, 0.9f),

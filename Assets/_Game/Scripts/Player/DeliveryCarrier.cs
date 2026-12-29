@@ -20,6 +20,7 @@ namespace DeliveryDriver.Player
         public int carriedPackages;
         public int packagesCollected;
         public int deliveriesMade;
+        public int missedDeliveries;
         [Tooltip("Currency earned from deliveries.")]
         public int deliveredTips;
         public int score;
@@ -28,6 +29,8 @@ namespace DeliveryDriver.Player
         [SerializeField, Min(0)] private int pointsPerPackage = 10;
         [SerializeField, Min(0)] private int pointsPerDelivery = 50;
         [SerializeField, Min(0)] private int tipsPerDelivery = 1;
+        [Tooltip("Each package of a DOUBLE (two in one spot, one house) earns this many times the normal pickup points, delivery points and tips.")]
+        [SerializeField, Min(1)] private int doubleMultiplier = 2;
         [Tooltip("0 = no limit.")]
         [SerializeField, Min(0)] private int maxCarried = 0;
 
@@ -43,6 +46,8 @@ namespace DeliveryDriver.Player
         [Header("Visual")]
         [Tooltip("The box the driver holds; shown only while carrying.")]
         [SerializeField] private GameObject carriedVisual;
+        [Tooltip("Second box stacked on the first; shown while carrying 2 or more.")]
+        [SerializeField] private GameObject carriedExtraVisual;
 
         public event Action PackageCollected;
         public event Action<DeliveryTarget> PackageThrown;
@@ -55,6 +60,7 @@ namespace DeliveryDriver.Player
             public Vector3 startOffset;   // start - landing point, at launch
             public float startTime;
             public Vector3 spin;
+            public int multiplier;
         }
 
         private PlayerController player;
@@ -63,6 +69,9 @@ namespace DeliveryDriver.Player
         private Transform poolRoot;
 
         public int InFlight => flights.Count;
+        public int DoubleMultiplier => doubleMultiplier;
+        public int PointsPerPackage => pointsPerPackage;
+        public int PointsPerDelivery => pointsPerDelivery;
 
         private void Awake()
         {
@@ -84,17 +93,34 @@ namespace DeliveryDriver.Player
             return go.transform;
         }
 
-        /// <summary>Picked up a package. False if we can't take it (crashed, or hands full).</summary>
-        public bool CollectPackage()
+        /// <summary>
+        /// Picked up `count` packages from one spot (2 = a double, every package worth doubleMultiplier
+        /// times as much). False if we can't take it (crashed, or hands full).
+        /// </summary>
+        public bool CollectPackage(int count = 1)
         {
-            if (player.IsCrashed) return false;
-            if (maxCarried > 0 && carriedPackages >= maxCarried) return false;
-            carriedPackages++;
-            packagesCollected++;
-            score += pointsPerPackage;
+            if (player.IsCrashed || count <= 0) return false;
+            if (maxCarried > 0 && carriedPackages + count > maxCarried) return false;
+            carriedPackages += count;
+            packagesCollected += count;
+            score += pointsPerPackage * count * (count > 1 ? doubleMultiplier : 1);
             RefreshCarriedVisual();
             PackageCollected?.Invoke();
             return true;
+        }
+
+        /// <summary>A delivery was missed: lose points (score never goes below 0).</summary>
+        public void ApplyMissPenalty(int points)
+        {
+            missedDeliveries++;
+            score = Mathf.Max(0, score - points);
+        }
+
+        /// <summary>The package's address is behind us: it's no longer ours to deliver.</summary>
+        public void DropPackage(int count = 1)
+        {
+            carriedPackages = Mathf.Max(0, carriedPackages - count);
+            RefreshCarriedVisual();
         }
 
         /// <summary>Dev/testing: put packages straight into the driver's hands (no score).</summary>
@@ -123,6 +149,7 @@ namespace DeliveryDriver.Player
                 startOffset = start - target.LandingPoint,
                 startTime = Time.time,
                 spin = new Vector3(UnityEngine.Random.Range(-540f, 540f), UnityEngine.Random.Range(-360f, 360f), UnityEngine.Random.Range(-540f, 540f)),
+                multiplier = target.PackagesWanted > 1 ? doubleMultiplier : 1,
             });
             PackageThrown?.Invoke(target);
             return true;
@@ -154,14 +181,15 @@ namespace DeliveryDriver.Player
             if (!hit) return;
             f.target.ReceivePackage();
             deliveriesMade++;
-            deliveredTips += tipsPerDelivery;
-            score += pointsPerDelivery;
+            deliveredTips += tipsPerDelivery * f.multiplier;
+            score += pointsPerDelivery * f.multiplier;
             PackageDelivered?.Invoke(f.target);
         }
 
         private void RefreshCarriedVisual()
         {
             if (carriedVisual != null) carriedVisual.SetActive(carriedPackages > 0);
+            if (carriedExtraVisual != null) carriedExtraVisual.SetActive(carriedPackages > 1);
         }
     }
 }
