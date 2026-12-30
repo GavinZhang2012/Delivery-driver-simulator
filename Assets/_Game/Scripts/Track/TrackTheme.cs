@@ -98,7 +98,10 @@ namespace DeliveryDriver.Track
         public Color FogColor => fogMatchesSky ? skyColor : fogColor;
 
         /// <summary>The skybox's cubemap (for reflections), or null.</summary>
-        public Texture SkyCubemap => skybox != null && skybox.HasProperty("_Tex") ? skybox.GetTexture("_Tex") : null;
+        [Tooltip("Reflection cubemap made from a small copy of the sky (the skybox itself is a full-resolution panorama).")]
+        public Cubemap reflectionCubemap;
+
+        public Texture SkyCubemap => reflectionCubemap != null ? reflectionCubemap : skybox != null && skybox.HasProperty("_Tex") ? skybox.GetTexture("_Tex") : null;
 
         public string FullName => string.IsNullOrEmpty(subtitle) ? displayName : $"{displayName}: {subtitle}";
     }

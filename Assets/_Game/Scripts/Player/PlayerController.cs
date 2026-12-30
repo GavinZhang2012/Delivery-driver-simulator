@@ -46,6 +46,10 @@ namespace DeliveryDriver.Player
         [Tooltip("Seconds to (about 95%) settle into a new lane.")]
         [SerializeField, Min(0.03f)] private float laneChangeTime = 0.16f;
         [SerializeField] private float maxLeanAngle = 14f;
+        [Tooltip("Lane change: how far (degrees) the body turns toward the new lane at full sideways speed.")]
+        [SerializeField] private float sideTurnAngle = 24f;
+        [Tooltip("Lane change: how high (m) the body skips off the road mid-change. Visual only.")]
+        [SerializeField, Min(0f)] private float sideStepHop = 0.15f;
 
         [Header("Jump")]
         [SerializeField, Min(0.1f)] private float jumpHeight = 1.7f;
@@ -181,6 +185,7 @@ namespace DeliveryDriver.Player
         private MovementModifiers mods = MovementModifiers.Identity;
         private int targetLane;
         private float lateralPos, lateralVel;
+        private bool rigged;   // VisualRoot holds an animated model (PlayerAnimator), not the greybox boxes.
         private float verticalVelocity;
         private float lastGroundedTime = -99f, jumpRequestTime = -99f, slideRequestTime = -99f;
         private float slideTimer, punchTimer, punchCooldownTimer;
@@ -212,6 +217,7 @@ namespace DeliveryDriver.Player
                 visualLocalPos = visualRoot.localPosition;
                 visualBody = visualRoot.GetComponent<Rigidbody>();
                 visualCollider = visualRoot.GetComponent<Collider>();
+                rigged = visualRoot.GetComponentInChildren<Animator>() != null;
                 // The flung body must not collide with our own CharacterController.
                 Physics.IgnoreLayerCollision(gameObject.layer, visualRoot.gameObject.layer);
             }
@@ -674,14 +680,31 @@ namespace DeliveryDriver.Player
         // Visual
         // =====================================================================
 
+        /// <summary>
+        /// Body pose on top of the animation. Lane change = a side-step: the body turns into the new lane, leans
+        /// into the move and skips up off the road, all scaled by how fast it's crossing (peak mid-change, gone on
+        /// arrival). Without a rigged model (greybox) the slide is also shown by squashing / pitching the body.
+        /// </summary>
         private void UpdateVisual()
         {
             if (visualRoot == null) return;
-            float squash = cc.height / standHeight;
-            visualRoot.localScale = new Vector3(1f, squash, 1f);
-            float lean = Mathf.Clamp(-lateralVel * 2.2f, -maxLeanAngle, maxLeanAngle);
-            float pitch = IsSliding ? -20f : 0f;
-            visualRoot.localRotation = Quaternion.Slerp(visualRoot.localRotation, Quaternion.Euler(pitch, 0f, lean), 1f - Mathf.Exp(-18f * Time.deltaTime));
+            // -1..1: sideways speed against the lane spring's peak speed (~1.75 lane widths per change time).
+            float side = Mathf.Clamp(lateralVel / (1.75f * laneWidth / laneChangeTime), -1f, 1f);
+            float ease = Mathf.Sin(Mathf.Abs(side) * Mathf.PI * 0.5f);   // Snappy in, soft out.
+            float yaw = Mathf.Sign(side) * ease * sideTurnAngle;
+            float roll = -Mathf.Sign(side) * ease * maxLeanAngle;
+            float skip = IsGrounded && !IsSliding ? ease * sideStepHop : 0f;
+
+            float pitch = 0f;
+            if (rigged) visualRoot.localScale = Vector3.one;   // The slide clip crouches; no squash.
+            else
+            {
+                visualRoot.localScale = new Vector3(1f, cc.height / standHeight, 1f);
+                pitch = IsSliding ? -20f : 0f;
+            }
+            float k = 1f - Mathf.Exp(-16f * Time.deltaTime);
+            visualRoot.localRotation = Quaternion.Slerp(visualRoot.localRotation, Quaternion.Euler(pitch, yaw, roll), k);
+            visualRoot.localPosition = Vector3.Lerp(visualRoot.localPosition, visualLocalPos + Vector3.up * skip, k);
         }
 
 #if UNITY_EDITOR

@@ -41,13 +41,9 @@ namespace DeliveryDriver.Track
         [Header("Pooling")]
         [SerializeField, Min(1)] private int prewarmPerPrefab = 2;
 
-        [Header("Difficulty (by distance travelled)")]
-        [SerializeField, Min(0f)] private float mediumFromDistance = 150f;
-        [SerializeField, Min(0f)] private float hardFromDistance = 500f;
-        [Tooltip("Chance weights (Easy, Medium, Hard) once Medium chunks are unlocked.")]
-        [SerializeField] private Vector3 mediumPhaseWeights = new Vector3(0.3f, 0.7f, 0f);
-        [Tooltip("Chance weights (Easy, Medium, Hard) once Hard chunks are unlocked.")]
-        [SerializeField] private Vector3 hardPhaseWeights = new Vector3(0.1f, 0.45f, 0.45f);
+        [Header("Chunk Variety")]
+        [Tooltip("A chunk can't come back until this many others have been placed (fewer on small pools). Every chunk is equally likely: difficulty comes from speed only.")]
+        [SerializeField, Min(0)] private int recentCount = 6;
 
         [Header("Reaction Spacing (Z-gap between obstacle rows)")]
         [Tooltip("Push obstacle rows apart so the player always has time to react. Lane-blocking is never changed: only the gaps grow.")]
@@ -72,6 +68,7 @@ namespace DeliveryDriver.Track
         private readonly List<TrackSegment> active = new List<TrackSegment>();
         private readonly List<TrackSegment> candidates = new List<TrackSegment>();
         private TrackSegment lastPrefab;
+        private readonly List<TrackSegment> recent = new List<TrackSegment>();   // Last placed chunks, oldest first.
         private float nextStartZ;
         private MovementModifiers mods = MovementModifiers.Identity;
         private SurfaceSet surfaces = new SurfaceSet();
@@ -192,7 +189,6 @@ namespace DeliveryDriver.Track
         /// <summary>Active chunks in track order (nearest first).</summary>
         public IReadOnlyList<TrackSegment> ActiveSegments => active;
         public IReadOnlyList<TrackSegment> SegmentPrefabs => segmentPrefabs;
-        public SegmentDifficulty CurrentDifficultyCap { get; private set; }
         /// <summary>The chunk the player is currently on (null between chunks).</summary>
         public TrackSegment CurrentSegment
         {
@@ -250,6 +246,7 @@ namespace DeliveryDriver.Track
             Rebuilding?.Invoke();
             for (int i = active.Count - 1; i >= 0; i--) Recycle(i);
             lastPrefab = null;
+            recent.Clear();
             lastRow = null;
             lastRowSegment = null;
             RowsChecked = RowsPushed = 0;
@@ -344,34 +341,37 @@ namespace DeliveryDriver.Track
             if (debugCycle && segmentPrefabs.Length > 0) return segmentPrefabs[debugCycleIndex++ % segmentPrefabs.Length];
             if (introQueue.Count > 0) return introQueue.Dequeue();   // The map's opening chunks first.
 
-            float d = player != null ? player.Distance : 0f;
-            Vector3 w = d >= hardFromDistance ? hardPhaseWeights : d >= mediumFromDistance ? mediumPhaseWeights : new Vector3(1f, 0f, 0f);
-            CurrentDifficultyCap = d >= hardFromDistance ? SegmentDifficulty.Hard : d >= mediumFromDistance ? SegmentDifficulty.Medium : SegmentDifficulty.Easy;
-
-            // Roll a difficulty, then pick a chunk of it (falling back to easier ones if none exist).
-            float roll = Random.value * Mathf.Max(0.0001f, w.x + w.y + w.z);
-            SegmentDifficulty want = roll < w.x ? SegmentDifficulty.Easy : roll < w.x + w.y ? SegmentDifficulty.Medium : SegmentDifficulty.Hard;
+            // Every chunk of the map is equally likely from the first metre to the last: a chunk's Easy / Medium /
+            // Hard tag is ignored. What makes a run harder is ONLY the speed (DifficultyRamp), and the reaction
+            // spacing tightening with it. Recently used chunks sit out so the pool cycles through.
             var pool = ActivePool;
-            for (int diff = (int)want; diff >= 0; diff--)
-            {
-                candidates.Clear();
-                foreach (var p in pool)
-                    if (p != null && (int)p.Difficulty == diff && p != lastPrefab) candidates.Add(p);
-                if (candidates.Count == 0) continue;
-                var pick = candidates[Random.Range(0, candidates.Count)];
-                // Obstacle density ramp: sometimes swap a breather for a chunk of the same difficulty with obstacles.
-                if (IsBreather(pick) && ObstacleDensityBias > 0f && Random.value < ObstacleDensityBias)
-                {
-                    candidates.RemoveAll(IsBreather);
-                    if (candidates.Count > 0) pick = candidates[Random.Range(0, candidates.Count)];
-                }
-                return pick;
-            }
-
-            // Nothing matched: any chunk of this map that isn't a repeat.
+            int skip = Mathf.Min(recentCount, Mathf.Max(0, CountValid(pool) - 2));
             candidates.Clear();
-            foreach (var p in pool) if (p != null && p != lastPrefab) candidates.Add(p);
-            return candidates.Count > 0 ? candidates[Random.Range(0, candidates.Count)] : (lastPrefab ?? startSegment);
+            foreach (var p in pool)
+                if (p != null && !RecentlyUsed(p, skip)) candidates.Add(p);
+            if (candidates.Count == 0) return lastPrefab ?? startSegment;
+            var pick = candidates[Random.Range(0, candidates.Count)];
+            // Obstacle density: sometimes swap a breather (no obstacles) for a chunk with obstacles.
+            if (IsBreather(pick) && ObstacleDensityBias > 0f && Random.value < ObstacleDensityBias)
+            {
+                candidates.RemoveAll(IsBreather);
+                if (candidates.Count > 0) pick = candidates[Random.Range(0, candidates.Count)];
+            }
+            return pick;
+        }
+
+        private static int CountValid(IReadOnlyList<TrackSegment> pool)
+        {
+            int n = 0;
+            foreach (var p in pool) if (p != null) n++;
+            return n;
+        }
+
+        private bool RecentlyUsed(TrackSegment p, int skip)
+        {
+            for (int i = recent.Count - 1, k = 0; i >= 0 && k < skip; i--, k++)
+                if (recent[i] == p) return true;
+            return false;
         }
 
         private void Place(TrackSegment prefab)
@@ -394,6 +394,8 @@ namespace DeliveryDriver.Track
             active.Add(seg);
             nextStartZ += seg.Length;
             lastPrefab = prefab;
+            recent.Add(prefab);
+            if (recent.Count > 32) recent.RemoveAt(0);
             SegmentPlaced?.Invoke(seg);
         }
 

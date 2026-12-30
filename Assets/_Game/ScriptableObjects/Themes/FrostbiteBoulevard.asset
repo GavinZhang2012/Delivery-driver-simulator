@@ -60,6 +60,29 @@ MonoBehaviour:
   - {fileID: 1480431621967251713, guid: edacf34651950e6468a216032069ecb7, type: 3}
   - {fileID: 5019023471279254404, guid: edb852b1f03390e4fb1c5bff9f9c17e7, type: 3}
   - {fileID: 1214800492569125170, guid: 6e33804847b23ec4380edd7dadd5c98e, type: 3}
+  - {fileID: 7014633446610500408, guid: 3b244a57019f4ea478a1999dfd4f9ea9, type: 3}
+  - {fileID: 4433447114464090809, guid: e5cff4b5f19af2f4fa3ef5bc93109c48, type: 3}
+  - {fileID: 5057632590873209573, guid: 5e84032e9dc5db4439618b30907777de, type: 3}
+  - {fileID: 3550016951250688438, guid: 099bff7687ce94e4a82a5c770e87fa6c, type: 3}
+  - {fileID: 4228060020419067400, guid: 481ff996981f35242b5abb565e3bb8d1, type: 3}
+  - {fileID: 5489654413960127702, guid: 24af694fd4bdbf84ebc56097b61cce3c, type: 3}
+  - {fileID: 7143946213466052372, guid: f5c9997a6ccb67548a9205ff1b616751, type: 3}
+  - {fileID: 2201317248734590873, guid: ffe612b025ec4a846b7fe6fbb0501f40, type: 3}
+  - {fileID: 6353630552929189279, guid: af38808060befe045a681efaca0fdbf9, type: 3}
+  - {fileID: 7970337819290562772, guid: 151b510e96feaa443854c1668dc6331b, type: 3}
+  - {fileID: 409964686966043732, guid: cb22d97f92630b945917df6facec27d0, type: 3}
+  - {fileID: 201115852616177830, guid: 665b99814f1833e4b8ed56a6818f421f, type: 3}
+  - {fileID: 3912071853354140349, guid: 183150b5713e4104b87345ac062007bd, type: 3}
+  - {fileID: 194879177379572567, guid: 6aa0aeb821954a746acdadbbba9af182, type: 3}
+  - {fileID: 3732000822463614718, guid: 7d9e0904c3fda4e40b60ce50a5985541, type: 3}
+  - {fileID: 6092512236806125579, guid: 8e0046bc44f17f94da44ebaa7e1b9c0a, type: 3}
+  - {fileID: 5084598517113564236, guid: c20622b6e26fd5b479db97140f0a95cf, type: 3}
+  - {fileID: 5441566074915545114, guid: 621790bb0f103b94f982363f79a92dbb, type: 3}
+  - {fileID: 5261043084031574803, guid: 16f2156295e23cd448dae459a125626f, type: 3}
+  - {fileID: 5583539231778030616, guid: a5912c85b416f7c4094e89c9ac6b3861, type: 3}
+  - {fileID: 5972244074605270732, guid: 904fd099c4f3383478a72f1dbfd0b0fc, type: 3}
+  - {fileID: 7348375506294884113, guid: a92c229b55a8dde4d922219e276caa3e, type: 3}
+  - {fileID: 5041883212865893109, guid: 5a6b59d5a88f9fb44bea22d2bb9a9b47, type: 3}
   introChunks:
   - {fileID: 1815602634123055278, guid: f554ad50b849caf4d9bd7fb2bffb569a, type: 3}
   - {fileID: 9036509302509545808, guid: 91e58261a5ef71943bdefb1779bee960, type: 3}
@@ -67,15 +90,15 @@ MonoBehaviour:
   - {fileID: 6166358127676928608, guid: d510833e5930f05489c7301ab961ffca, type: 3}
   - {fileID: 2893001609360136960, guid: f246d288b0c648049ba6659853863d13, type: 3}
   - {fileID: 6299165456525902774, guid: d097752c216c2ee41b751695baad1ffd, type: 3}
-  minReactionTime: 1
-  postActionRecoveryTime: 1.2
+  minReactionTime: 0.75
+  postActionRecoveryTime: 0.95
   speedRampRate: 0
   maxForwardSpeed: 0
   minReactionTimeFloor: 0
   obstacleDensityRamp: 0
   groundColor: {r: 0.78, g: 0.9, b: 0.97, a: 1}
   laneLineColor: {r: 0.35, g: 0.6, b: 0.85, a: 1}
-  skyColor: {r: 0.84, g: 0.87, b: 0.91, a: 1}
+  skyColor: {r: 0.88, g: 0.9, b: 0.94, a: 1}
   roadMaterial: {fileID: 2100000, guid: f60aacb488581e2479d3d3d5b118160a, type: 2}
   sidewalkMaterial: {fileID: 0}
   curbMaterial: {fileID: 0}
@@ -94,4 +117,5 @@ MonoBehaviour:
   sunColor: {r: 0.86, g: 0.9, b: 1, a: 1}
   sunIntensity: 0.9
   sunShadowStrength: 0.4
-  skyVersion: 1
+  skyVersion: 2
+  reflectionCubemap: {fileID: 8900000, guid: eb6ae0ef0b16902478d91d90c606182a, type: 3}

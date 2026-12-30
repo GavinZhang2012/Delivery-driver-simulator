@@ -33,7 +33,7 @@ namespace DeliveryDriver.EditorTools
         public const string ScenePath = Root + "/Scenes/DevMap.unity";
 
         /// <summary>Bump when the generated content changes; the editor then regenerates it once (DevMapAutoOpen).</summary>
-        public const int Version = 32;   // 32 = skies remapped to their clear upper part (+ fog colours), solid sidewalks (0.35 m slab on a 3 m concrete base with a collider, out to x 20). 31 = denser: 0.55 s reaction spacing, Medium from 150 m / Hard from 500 m, breathers swapped 50%+ of the time, FillGaps puts a hurdle / duck sign in any 14 m+ empty stretch. 30 = linear EXR skies (the .hdr export was flattened), higher chase camera + lower blocks / duck signs / punch walls, 0.8 s reaction spacing, oncoming hop cars (taxis you jump onto) in 7 chunks + 3 intros. 29 = "Delivery Driver Simulator": How to Play screen, 2 gear upgrades in the shop (6 rows), rocket window 2 s, new controls text. 28 = HDRI skies per map (Art/Skies, matched fog / ambient / sun), snow + dark metal roads, gear timers (snowboard 3 s + 3 s cooldown, rocket = pad-only burst), parked cars to hop (5 chunks), random intros, slower speed ramp, wider reaction spacing. 27 = houses are the imported Tokyo shop buildings (Art/Buildings/TokyoBuildings.glb). 26 = house polish (shared meshes, recessed windows, foundations, eaves, street dressing), thinner fog, gear on E. 25 = 6 textured house styles (Houses.cs) + HouseVariant. 24 = more obstacles at the start (run intro chunks). 23 = Main Street PBR asphalt / sidewalk / curb strip, world-anchored ground UVs, force-field fix. 22 =golden-hour sun, Global Volume (ACES, contrast, bloom), LightingRig. 21 =gear always on, kicker walls/roofs, map intro chunks, fog, sun bias. 20 =narrow Frostbite kickers (+6 chunks), bolder +$. 19 =obstacle archetype colours, sidewalks, next-house beacon, rocket = speed only. 18 =HUD backings, packages on a collectable route, no miss banner. 17 =AudioManager. 16 =map abilities on E (snowboard, rocket) + cars + kickers. 15 =per-map chunk pools + 8 map-specific chunks (30 total). 14 =no lilac porch bands on the road + "+$N" side feed. 13 =slower speed ramp (0.3 m/s per 100 m, cap at ~6 km). 12 =~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
+        public const int Version = 35;   // 35 = roadside props (Art/Props: street lights + wires, trees + grass, hydrants, benches, bikes). 34 = sharp skies: full 4K panorama skybox (no cubemap downsizing), small cubemap for reflections, less stretch + sharpen. 33 = 60 new chunks, 20 per map (DevMapBuilder.More.cs). 32 = skies remapped to their clear upper part (+ fog colours), solid sidewalks (0.35 m slab on a 3 m concrete base with a collider, out to x 20). 31 = denser: 0.55 s reaction spacing, Medium from 150 m / Hard from 500 m, breathers swapped 50%+ of the time, FillGaps puts a hurdle / duck sign in any 14 m+ empty stretch. 30 = linear EXR skies (the .hdr export was flattened), higher chase camera + lower blocks / duck signs / punch walls, 0.8 s reaction spacing, oncoming hop cars (taxis you jump onto) in 7 chunks + 3 intros. 29 = "Delivery Driver Simulator": How to Play screen, 2 gear upgrades in the shop (6 rows), rocket window 2 s, new controls text. 28 = HDRI skies per map (Art/Skies, matched fog / ambient / sun), snow + dark metal roads, gear timers (snowboard 3 s + 3 s cooldown, rocket = pad-only burst), parked cars to hop (5 chunks), random intros, slower speed ramp, wider reaction spacing. 27 = houses are the imported Tokyo shop buildings (Art/Buildings/TokyoBuildings.glb). 26 = house polish (shared meshes, recessed windows, foundations, eaves, street dressing), thinner fog, gear on E. 25 = 6 textured house styles (Houses.cs) + HouseVariant. 24 = more obstacles at the start (run intro chunks). 23 = Main Street PBR asphalt / sidewalk / curb strip, world-anchored ground UVs, force-field fix. 22 =golden-hour sun, Global Volume (ACES, contrast, bloom), LightingRig. 21 =gear always on, kicker walls/roofs, map intro chunks, fog, sun bias. 20 =narrow Frostbite kickers (+6 chunks), bolder +$. 19 =obstacle archetype colours, sidewalks, next-house beacon, rocket = speed only. 18 =HUD backings, packages on a collectable route, no miss banner. 17 =AudioManager. 16 =map abilities on E (snowboard, rocket) + cars + kickers. 15 =per-map chunk pools + 8 map-specific chunks (30 total). 14 =no lilac porch bands on the road + "+$N" side feed. 13 =slower speed ramp (0.3 m/s per 100 m, cap at ~6 km). 12 =~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
         public const string VersionFile = "ProjectSettings/DeliveryDriver_DevMapVersion.txt";
 
         public static bool IsUpToDate =>
@@ -71,6 +71,8 @@ namespace DeliveryDriver.EditorTools
         public static void Build()
         {
             mats.Clear();
+            tinted.Clear();
+            metalDecks.Clear();
             buildings = null;
             foreach (var f in new[] { "Scenes", "Materials", "Prefabs/DevChunks", "Settings", "ScriptableObjects/Themes", "Art" })
                 EnsureFolder($"{Root}/{f}");
@@ -294,22 +296,24 @@ namespace DeliveryDriver.EditorTools
             Houses(c);
             list.Add(c.Save());
 
-            // 7. Parked delivery truck in the centre lane: ride it, or dodge the side-lane hazards.
+            // 7. Parked train carriage in the centre lane: skate-ramp up and ride its roof, or dodge the side lanes.
+            //    3.2 m tall (train proportions; was a 2.2 m truck), so the ramp is longer to keep the slope gentle.
             c = new Chunk("Hard_Truck", SegmentDifficulty.Hard);
-            Wedge(c, "TruckRamp", 6f, 12f, 2.2f, 0f, ObstacleWidth, "Ramp");
-            var truck = Box("DeliveryTruck", c.Obstacles, new Vector3(0f, 1.1f, 23f), new Vector3(ObstacleWidth, 2.2f, 22f), "Block", obstacleLayer);
-            Reason(truck.AddComponent<Obstacle>(), "Rear-ended a fellow courier");
+            const float TrainH = 3.2f;
+            Wedge(c, "TruckRamp", 4f, 12f, TrainH, 0f, ObstacleWidth, "Ramp");
+            var truck = Box("DeliveryTruck", c.Obstacles, new Vector3(0f, TrainH * 0.5f, 23f), new Vector3(ObstacleWidth, TrainH, 22f), "Block", obstacleLayer);
+            Reason(truck.AddComponent<Obstacle>(), "Ran into a parked train. It was not going anywhere.");
+            SkinVehicle(truck, "Train");   // Art/Vehicles/Vehicle_Train.glb (red box if missing).
             High(c, -1, 14f); Low(c, -1, 27f);
             Block(c, 1, 18f); High(c, 1, 30f);
             PackageRow(c, -1, 0f, 18f, 21f); PackageRow(c, 1, 0f, 22f, 25f);
-            Mystery(c, 0, 2.2f, 28f);   // On the truck roof: ride it for the prize.
+            Mystery(c, 0, TrainH, 28f);   // On the train roof: ride it for the prize.
             Houses(c);
             list.Add(c.Save());
 
             // 8. Main Street punch wall (hidden on maps without Punch), then a mixed row.
             c = new Chunk("Hard_PunchWall", SegmentDifficulty.Hard);
-            var wall = Box("BreakableBarrier", c.Obstacles, new Vector3(0f, 1.3f, 14f), new Vector3(LaneWidth * 3f + 0.6f, 2.6f, 0.6f), "Breakable", obstacleLayer);
-            Reason(wall.AddComponent<BreakableBarrier>(), "Failed to punch through a load-bearing plot device");
+            PunchWall(c, 14f);
             Block(c, -1, 28f); High(c, 0, 28f); Low(c, 1, 28f);
             PackageRow(c, -1, 0f, 18f, 21f, 24f); PackageRow(c, 1, 0f, 31f, 34f);
             Mystery(c, 0, 0f, 21f);
@@ -411,8 +415,9 @@ namespace DeliveryDriver.EditorTools
                 Slots = Child("SpawnSlots");
 
                 Road.Add(Box("Road", Geometry, new Vector3(0f, -0.5f, ChunkLength * 0.5f), new Vector3(RoadWidth, 1f, ChunkLength), "Road", groundLayer).GetComponent<Renderer>());
+                // Full chunk length, so the lines run unbroken across chunk joins.
                 foreach (float x in new[] { -LaneWidth * 0.5f, LaneWidth * 0.5f })
-                    Box("LaneLine", Geometry, new Vector3(x, 0.01f, ChunkLength * 0.5f), new Vector3(0.08f, 0.02f, ChunkLength - 1.5f), "LaneLine", 0, collider: false);
+                    Box("LaneLine", Geometry, new Vector3(x, 0.01f, ChunkLength * 0.5f), new Vector3(0.08f, 0.02f, ChunkLength), "LaneLine", 0, collider: false);
                 // The original curb box stays exactly as it was for collision (same size, layer, collider), but is
                 // now invisible: what you SEE is the curb strip + raised sidewalk below (visual only, no colliders).
                 foreach (float x in new[] { -RoadWidth * 0.5f + 0.3f, RoadWidth * 0.5f - 0.3f })
@@ -475,25 +480,34 @@ namespace DeliveryDriver.EditorTools
 
         private static float LX(int lane) => lane * LaneWidth;
 
-        private static void Low(Chunk c, int lane, float z) =>
-            Reason(Box("LowBarrier", c.Obstacles, new Vector3(LX(lane), 0.45f, z), new Vector3(ObstacleWidth, 0.9f, 0.4f), "Low", obstacleLayer).AddComponent<Obstacle>(),
-                "Tripped over a barrier rated for ankles");
+        private static void Low(Chunk c, int lane, float z)
+        {
+            var box = Box("LowBarrier", c.Obstacles, new Vector3(LX(lane), 0.45f, z), new Vector3(ObstacleWidth, 0.9f, 0.4f), "Low", obstacleLayer);
+            Reason(box.AddComponent<Obstacle>(), "Tripped over a barrier rated for ankles");
+            SkinLowBarrier(box);   // Two short jersey barriers (orange bar if the model is missing).
+        }
 
         private static void High(Chunk c, int lane, float z)
         {
             float x = LX(lane);
-            Reason(Box("DuckSign", c.Obstacles, new Vector3(x, 1.1f + 0.6f, z), new Vector3(ObstacleWidth, 1.2f, 0.3f), "High", obstacleLayer).AddComponent<Obstacle>(),
-                "Read the 'DUCK' sign with your face");
+            var sign = Box("DuckSign", c.Obstacles, new Vector3(x, 1.1f + 0.6f, z), new Vector3(ObstacleWidth, 1.2f, 0.3f), "High", obstacleLayer);
+            Reason(sign.AddComponent<Obstacle>(), "Read the 'DUCK' sign with your face");
+            if (SkinDuckSign(sign)) return;   // Height-limit gantry with its own posts (cyan sign on posts if the model is missing).
             foreach (float px in new[] { x - ObstacleWidth * 0.5f, x + ObstacleWidth * 0.5f })
                 Box("SignPost", c.Obstacles, new Vector3(px, 0.55f, z), new Vector3(0.12f, 1.1f, 0.12f), "High", 0, collider: false);
         }
 
-        private static void Block(Chunk c, int lane, float z, float baseY = 0f) =>
-            Reason(Box("Block", c.Obstacles, new Vector3(LX(lane), baseY + 1.1f, z), new Vector3(ObstacleWidth, 2.2f, 3f), "Block", obstacleLayer).AddComponent<Obstacle>(),
-                "Attempted to deliver through a solid object");
+        private static void Block(Chunk c, int lane, float z, float baseY = 0f)
+        {
+            // 3.6 m: higher than any jump (Zero-G's is 3.4 m), so it's dodge-only everywhere and reads that way.
+            const float h = 3.6f;
+            var box = Box("Block", c.Obstacles, new Vector3(LX(lane), baseY + h * 0.5f, z), new Vector3(ObstacleWidth, h, 3f), "Block", obstacleLayer);
+            Reason(box.AddComponent<Obstacle>(), "Attempted to deliver through a solid object");
+            SkinBlock(box, Mathf.RoundToInt(z * 3f) + lane);   // Road-works pen of fenced barriers (red box if the models are missing).
+        }
 
         private static void Platform(Chunk c, float z0, float z1, float height, float x, float width) =>
-            Box("Platform", c.Geometry, new Vector3(x, height * 0.5f, (z0 + z1) * 0.5f), new Vector3(width, height, z1 - z0), "Platform", groundLayer);
+            MetalDeck(Box("Platform", c.Geometry, new Vector3(x, height * 0.5f, (z0 + z1) * 0.5f), new Vector3(width, height, z1 - z0), "Platform", groundLayer));
 
         /// <summary>
         /// Possible package positions in one lane, each its own spawn slot. They all start hidden;
@@ -517,15 +531,24 @@ namespace DeliveryDriver.EditorTools
                 trigger.size = new Vector3(1.8f, 1.6f, 1.2f);
                 var visual = new GameObject("Visual").transform;
                 visual.SetParent(root.transform, false);
-                Prim(PrimitiveType.Cube, "Box", visual, Vector3.zero, new Vector3(0.55f, 0.45f, 0.55f), "Package");
-                Prim(PrimitiveType.Cube, "Tape", visual, Vector3.zero, new Vector3(0.57f, 0.47f, 0.14f), "Tape");
+                // The parcel model (Art/Props/Prop_Package.glb, ~0.7 x 0.3 m), else a taped greybox box.
+                bool real = PlaceModel(PackageGlb, visual, "Box", Vector3.zero, 0.7f, 90f) != null;
+                if (!real)
+                {
+                    Prim(PrimitiveType.Cube, "Box", visual, Vector3.zero, new Vector3(0.55f, 0.45f, 0.55f), "Package");
+                    Prim(PrimitiveType.Cube, "Tape", visual, Vector3.zero, new Vector3(0.57f, 0.47f, 0.14f), "Tape");
+                }
                 // DOUBLE: a second box stacked on top (hidden unless the director makes this spot a double).
                 var top = new GameObject("DoubleTop").transform;
                 top.SetParent(visual, false);
-                top.localPosition = new Vector3(0f, 0.46f, 0f);
+                top.localPosition = new Vector3(0f, real ? 0.3f : 0.46f, 0f);
                 top.localRotation = Quaternion.Euler(0f, 25f, 0f);
-                Prim(PrimitiveType.Cube, "Box", top, Vector3.zero, new Vector3(0.5f, 0.42f, 0.5f), "Package");
-                Prim(PrimitiveType.Cube, "Tape", top, Vector3.zero, new Vector3(0.14f, 0.44f, 0.52f), "Tape");
+                if (real) PlaceModel(PackageGlb, top, "Box", Vector3.zero, 0.62f, 90f);
+                else
+                {
+                    Prim(PrimitiveType.Cube, "Box", top, Vector3.zero, new Vector3(0.5f, 0.42f, 0.5f), "Package");
+                    Prim(PrimitiveType.Cube, "Tape", top, Vector3.zero, new Vector3(0.14f, 0.44f, 0.52f), "Tape");
+                }
                 top.gameObject.SetActive(false);
                 var pickup = root.AddComponent<PackagePickup>();
                 Set(pickup, "visual", visual);
@@ -550,6 +573,13 @@ namespace DeliveryDriver.EditorTools
             trigger.size = new Vector3(1.9f, 2.4f, 1.4f);
             var visual = new GameObject("Visual").transform;
             visual.SetParent(root.transform, false);
+            // The purple PRIORITY crate (Art/Props/Pickup_Mystery.glb), else a yellow box with "?" on its sides.
+            if (PlaceModel(MysteryGlb, visual, "Box", Vector3.zero, 0.9f) != null)
+            {
+                Set(root.AddComponent<MysteryParcel>(), "visual", visual);
+                slot.gameObject.SetActive(false);
+                return;
+            }
             Prim(PrimitiveType.Cube, "Box", visual, Vector3.zero, new Vector3(0.8f, 0.8f, 0.8f), "Mystery");
             var font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             if (font != null)
@@ -579,7 +609,7 @@ namespace DeliveryDriver.EditorTools
         /// A solid triangular wedge (ramp) on the road: height 0 at zLow, full height at zHigh.
         /// zHigh before zLow = a downward ramp.
         /// </summary>
-        private static void Wedge(Chunk c, string name, float zLow, float zHigh, float height, float x, float width, string mat)
+        private static GameObject Wedge(Chunk c, string name, float zLow, float zHigh, float height, float x, float width, string mat)
         {
             var go = WedgeObject(name, c.Geometry, new Vector3(x, 0f, zLow),
                 zHigh >= zLow ? Quaternion.identity : Quaternion.Euler(0f, 180f, 0f),
@@ -588,6 +618,11 @@ namespace DeliveryDriver.EditorTools
             var col = go.AddComponent<MeshCollider>();
             col.sharedMesh = WedgeMesh();
             col.convex = true;
+            // Looks: stairs up to / down from platforms, a skate ramp for launch pads and the train ramp.
+            // (Hills stay plain: a curved quarter-pipe over a 16 m straight slope would float you.)
+            if (name == "RampUp" || name == "RampDown") SkinWedge(go, "Prop_Stairs");
+            else if (name == "LaunchPad" || name == "TruckRamp") SkinWedge(go, "Prop_SkateRamp");
+            return go;
         }
 
         private static GameObject WedgeObject(string name, Transform parent, Vector3 pos, Quaternion rot, Vector3 scale, string mat)
@@ -669,11 +704,14 @@ namespace DeliveryDriver.EditorTools
             body.size = new Vector3(0.7f, 1.9f, 0.6f);
             body.enabled = false;
 
-            Prim(PrimitiveType.Cube, "Legs", visual, new Vector3(0f, 0.4f, 0f), new Vector3(0.55f, 0.8f, 0.35f), "Driver");
-            Prim(PrimitiveType.Cube, "Torso", visual, new Vector3(0f, 1.15f, 0f), new Vector3(0.7f, 0.7f, 0.42f), "Driver");
-            Prim(PrimitiveType.Cube, "Head", visual, new Vector3(0f, 1.65f, 0f), new Vector3(0.36f, 0.32f, 0.36f), "Head");
-            Prim(PrimitiveType.Cube, "CapBrim", visual, new Vector3(0f, 1.82f, 0.1f), new Vector3(0.42f, 0.06f, 0.56f), "Head");
-            var held = Prim(PrimitiveType.Cube, "Package", visual, new Vector3(0f, 1.1f, 0.42f), new Vector3(0.55f, 0.45f, 0.45f), "Package");
+            if (!CharacterModel(visual))   // Art/Character/Character_Courier.glb; boxes if it's missing.
+            {
+                Prim(PrimitiveType.Cube, "Legs", visual, new Vector3(0f, 0.4f, 0f), new Vector3(0.55f, 0.8f, 0.35f), "Driver");
+                Prim(PrimitiveType.Cube, "Torso", visual, new Vector3(0f, 1.15f, 0f), new Vector3(0.7f, 0.7f, 0.42f), "Driver");
+                Prim(PrimitiveType.Cube, "Head", visual, new Vector3(0f, 1.65f, 0f), new Vector3(0.36f, 0.32f, 0.36f), "Head");
+                Prim(PrimitiveType.Cube, "CapBrim", visual, new Vector3(0f, 1.82f, 0.1f), new Vector3(0.42f, 0.06f, 0.56f), "Head");
+            }
+            var held = HeldPackage(visual, "Package", new Vector3(0f, 1.1f, 0.42f), new Vector3(0.55f, 0.45f, 0.45f));
 
             var pc = go.AddComponent<PlayerController>();
             Set(pc, "visualRoot", visual);
@@ -683,8 +721,10 @@ namespace DeliveryDriver.EditorTools
 
             var carrier = go.AddComponent<DeliveryCarrier>();
             Set(carrier, "projectileMaterial", Mat("Package"));
+            var thrown = ThrownPackagePrefab();   // The parcel model when you throw one onto a porch (cubes if missing).
+            if (thrown != null) Set(carrier, "projectilePrefab", thrown);
             Set(carrier, "carriedVisual", held);
-            var heldTop = Prim(PrimitiveType.Cube, "Package2", visual, new Vector3(0f, 1.52f, 0.42f), new Vector3(0.5f, 0.4f, 0.42f), "Package");
+            var heldTop = HeldPackage(visual, "Package2", new Vector3(0f, HasModel(PackageGlb) ? 1.42f : 1.52f, 0.42f), new Vector3(0.5f, 0.4f, 0.42f));
             Set(carrier, "carriedExtraVisual", heldTop);
 
             // Power-ups. Their visuals hang off the Player root (not VisualRoot), so a crash's
@@ -702,17 +742,81 @@ namespace DeliveryDriver.EditorTools
             // Map abilities on E: snowboard (Frostbite), rocket (Zero-G). Punch lives on the PlayerController.
             var ab = go.AddComponent<MapAbilities>();
             SetMask(ab, "groundMask", 1 << groundLayer);
+
+            // Mixamo clips on the rigged courier (run / slide / jump / punch / board), if he's the rigged one.
+            var animator = visual.GetComponentInChildren<Animator>();
+            if (animator != null)
+            {
+                var pa = go.AddComponent<PlayerAnimator>();
+                Set(pa, "animator", animator);
+                Set(pa, "player", pc);
+                Set(pa, "abilities", ab);
+            }
+            // Real models (Art/Gear/Gear_Snowboard.glb, Gear_Rocket.glb) when they're in the project; greybox cubes otherwise.
             var board = FxRoot(go.transform, "FX_Snowboard");
-            Prim(PrimitiveType.Cube, "Board", board, new Vector3(0f, 0.05f, 0.05f), new Vector3(0.55f, 0.08f, 1.8f), "Snowboard");
-            Prim(PrimitiveType.Cube, "Nose", board, new Vector3(0f, 0.12f, 0.95f), new Vector3(0.55f, 0.08f, 0.25f), "Snowboard");
+            if (!GearModel("Snowboard", board, longAxis: 2, length: 1.8f, centre: new Vector3(0f, 0.05f, 0.05f)))
+            {
+                Prim(PrimitiveType.Cube, "Board", board, new Vector3(0f, 0.05f, 0.05f), new Vector3(0.55f, 0.08f, 1.8f), "Snowboard");
+                Prim(PrimitiveType.Cube, "Nose", board, new Vector3(0f, 0.12f, 0.95f), new Vector3(0.55f, 0.08f, 0.25f), "Snowboard");
+            }
             Set(ab, "snowboardVisual", board.gameObject);
             var rocket = FxRoot(go.transform, "FX_Rocket");
-            Prim(PrimitiveType.Cube, "Body", rocket, new Vector3(0f, 1.15f, -0.45f), new Vector3(0.45f, 1.2f, 0.45f), "Rocket");
-            Prim(PrimitiveType.Cube, "Nose", rocket, new Vector3(0f, 1.85f, -0.45f), new Vector3(0.28f, 0.25f, 0.28f), "Rocket");
-            Prim(PrimitiveType.Cube, "Flame", rocket, new Vector3(0f, 0.3f, -0.6f), new Vector3(0.3f, 0.55f, 0.3f), "Flame");
-            Prim(PrimitiveType.Cube, "Trail", rocket, new Vector3(0f, 0.6f, -1.6f), new Vector3(0.18f, 0.18f, 1.8f), "Flame");
+            // Zero-G's E gear: the plane (Art/Gear/Gear_Plane.glb, 4.5 m long, prepared with its origin at the cockpit),
+            // the courier standing in the cockpit. Else the sit-in jet (Gear_Rocket.glb), else a backpack rocket.
+            float tail, flameY;
+            var plane = ModelInstance(PlaneGlb, rocket, "Model_Plane");
+            if (plane != null)
+            {
+                SolidMaterials(plane);
+                tail = BoundsIn(plane, rocket).min.z; flameY = 0.65f;   // Out of its twin engines at the back.
+            }
+            else if (GearModel("Rocket", rocket, longAxis: 2, length: 4.2f, centre: new Vector3(0f, 0.62f, 0.6f)))
+            {
+                tail = -1.5f; flameY = 0.45f;
+            }
+            else
+            {
+                Prim(PrimitiveType.Cube, "Body", rocket, new Vector3(0f, 1.15f, -0.45f), new Vector3(0.45f, 1.2f, 0.45f), "Rocket");
+                Prim(PrimitiveType.Cube, "Nose", rocket, new Vector3(0f, 1.85f, -0.45f), new Vector3(0.28f, 0.25f, 0.28f), "Rocket");
+                tail = -0.45f; flameY = 0.3f;
+            }
+            Prim(PrimitiveType.Cube, "Flame", rocket, new Vector3(0f, flameY, tail - 0.3f), new Vector3(0.35f, 0.35f, 0.55f), "Flame");
+            Prim(PrimitiveType.Cube, "Trail", rocket, new Vector3(0f, flameY, tail - 1.45f), new Vector3(0.18f, 0.18f, 1.8f), "Flame");
             Set(ab, "rocketVisual", rocket.gameObject);
             return pc;
+        }
+
+        private const string GearDir = Root + "/Art/Gear";
+
+        /// <summary>
+        /// Puts Art/Gear/Gear_{name}.glb under parent, turned so its longest side runs along `longAxis`
+        /// (1 = up, 2 = forward), scaled so that side is `length` m, centred on `centre`. Colliders and
+        /// animators stripped, no shadows (it rides on the player). False (nothing added) if the model isn't there.
+        /// </summary>
+        private static bool GearModel(string name, Transform parent, int longAxis, float length, Vector3 centre)
+        {
+            var go = ModelInstance($"{GearDir}/Gear_{name}.glb", parent, "Model_" + name, shadows: false);
+            if (go == null) return false;
+            if (go.GetComponentsInChildren<Renderer>(true).Length == 0) { Object.DestroyImmediate(go); return false; }
+            Bounds LocalBounds() => BoundsIn(go, parent);
+
+            Vector3 s = LocalBounds().size;
+            int longest = s.x >= s.y && s.x >= s.z ? 0 : s.y >= s.z ? 1 : 2;
+            if (longest != longAxis)
+            {
+                // Swing the longest side onto the wanted axis (X->Z / Z->X: yaw; anything <-> Y: pitch or roll).
+                Quaternion q = (longest, longAxis) switch
+                {
+                    (0, 2) or (2, 0) => Quaternion.Euler(0f, 90f, 0f),
+                    (2, 1) or (1, 2) => Quaternion.Euler(90f, 0f, 0f),
+                    _ => Quaternion.Euler(0f, 0f, 90f),
+                };
+                go.transform.localRotation = q * go.transform.localRotation;
+            }
+            float longSide = Mathf.Max(s.x, Mathf.Max(s.y, s.z));
+            if (longSide > 1e-4f) go.transform.localScale = Vector3.one * (length / longSide);
+            go.transform.localPosition += centre - LocalBounds().center;
+            return true;
         }
 
         private static Transform FxRoot(Transform player, string name)
@@ -869,15 +973,65 @@ namespace DeliveryDriver.EditorTools
         {
             string hdr = $"{SkyTex}/{name}.exr";   // Linear half-float EXR (Tools/prepare_skies.py).
             if (!File.Exists(hdr)) { Debug.LogWarning($"[DevMapBuilder] {hdr} missing (flat sky colour)."); return null; }
+            // The SKYBOX is the full 4096 x 2048 panorama drawn directly (Skybox/Panoramic): converting it to a
+            // cubemap resampled it to 1024 px faces and blurred it. No mipmaps (they leave a seam where the
+            // panorama wraps; the sky is ~1 texel per pixel anyway). Reflections use a small cubemap instead.
             var ti = (TextureImporter)AssetImporter.GetAtPath(hdr);
             if (ti == null) { AssetDatabase.ImportAsset(hdr); ti = (TextureImporter)AssetImporter.GetAtPath(hdr); }
             if (ti == null) return null;
             var s = new TextureImporterSettings();
             ti.ReadTextureSettings(s);
-            bool dirty = s.textureShape != TextureImporterShape.TextureCube || s.generateCubemap != TextureImporterGenerateCubemap.AutoCubemap
+            if (s.textureShape != TextureImporterShape.Texture2D || s.mipmapEnabled || ti.maxTextureSize != 4096
+                || ti.textureCompression != TextureImporterCompression.CompressedHQ || s.wrapModeV != TextureWrapMode.Clamp
+                || s.wrapModeU != TextureWrapMode.Repeat || s.filterMode != FilterMode.Bilinear || ti.npotScale != TextureImporterNPOTScale.None)
+            {
+                s.textureShape = TextureImporterShape.Texture2D;
+                s.mipmapEnabled = false;
+                s.wrapModeU = TextureWrapMode.Repeat;
+                s.wrapModeV = TextureWrapMode.Clamp;
+                s.filterMode = FilterMode.Bilinear;
+                s.aniso = 0;
+                ti.SetTextureSettings(s);
+                ti.npotScale = TextureImporterNPOTScale.None;
+                ti.maxTextureSize = 4096;
+                ti.textureCompression = TextureImporterCompression.CompressedHQ;   // BC6H on desktop.
+                ti.SaveAndReimport();
+            }
+            var pano = AssetDatabase.LoadAssetAtPath<Texture2D>(hdr);
+            if (pano == null) { Debug.LogWarning($"[DevMapBuilder] {hdr} did not import as a 2D texture."); return null; }
+
+            Directory.CreateDirectory(SkyMat);
+            string path = $"{SkyMat}/Mat_{name}.mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            var shader = Shader.Find("Skybox/Panoramic");
+            if (m == null) { m = new Material(shader); AssetDatabase.CreateAsset(m, path); }
+            else if (m.shader != shader) m.shader = shader;
+            m.SetTexture("_MainTex", pano);
+            m.SetFloat("_Mapping", 1f);          // Latitude-longitude layout...
+            m.EnableKeyword("_MAPPING_LATITUDE_LONGITUDE_LAYOUT");
+            m.DisableKeyword("_MAPPING_6_FRAMES_LAYOUT");
+            m.SetFloat("_ImageType", 0f);        // ...360 degrees, not mirrored on the back.
+            m.SetFloat("_MirrorOnBack", 0f);
+            m.SetFloat("_Layout", 0f);
+            m.SetFloat("_Exposure", 1f);         // Exposure is baked into the .exr.
+            m.SetFloat("_Rotation", 0f);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        /// <summary>The small sky copy (Sky_*_Reflect.exr) as a convolved cubemap for reflections, or null.</summary>
+        private static Cubemap SkyReflection(string name)
+        {
+            string p = $"{SkyTex}/{name}_Reflect.exr";
+            if (!File.Exists(p)) return null;
+            var ti = (TextureImporter)AssetImporter.GetAtPath(p);
+            if (ti == null) { AssetDatabase.ImportAsset(p); ti = (TextureImporter)AssetImporter.GetAtPath(p); }
+            if (ti == null) return null;
+            var s = new TextureImporterSettings();
+            ti.ReadTextureSettings(s);
+            if (s.textureShape != TextureImporterShape.TextureCube || s.generateCubemap != TextureImporterGenerateCubemap.AutoCubemap
                 || s.cubemapConvolution != TextureImporterCubemapConvolution.Specular || !s.seamlessCubemap || !s.mipmapEnabled
-                || ti.maxTextureSize != 2048 || ti.textureCompression != TextureImporterCompression.CompressedHQ;
-            if (dirty)   // Cubemap convolution is slow: only reimport when something changed.
+                || ti.maxTextureSize != 256 || ti.textureCompression != TextureImporterCompression.CompressedHQ)
             {
                 s.textureShape = TextureImporterShape.TextureCube;
                 s.generateCubemap = TextureImporterGenerateCubemap.AutoCubemap;
@@ -885,26 +1039,11 @@ namespace DeliveryDriver.EditorTools
                 s.seamlessCubemap = true;
                 s.mipmapEnabled = true;
                 ti.SetTextureSettings(s);
-                ti.maxTextureSize = 2048;
-                ti.textureCompression = TextureImporterCompression.CompressedHQ;   // BC6H on desktop.
+                ti.maxTextureSize = 256;   // Face size: plenty for glossy reflections, fast to convolve.
+                ti.textureCompression = TextureImporterCompression.CompressedHQ;
                 ti.SaveAndReimport();
             }
-            var cube = AssetDatabase.LoadAssetAtPath<Cubemap>(hdr);
-            if (cube == null) { Debug.LogWarning($"[DevMapBuilder] {hdr} did not import as a cubemap."); return null; }
-
-            Directory.CreateDirectory(SkyMat);
-            string path = $"{SkyMat}/Mat_{name}.mat";
-            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
-            if (m == null)
-            {
-                m = new Material(Shader.Find("Skybox/Cubemap"));
-                m.SetFloat("_Exposure", 1f);   // Exposure is baked into the .hdr.
-                m.SetFloat("_Rotation", 0f);   // The clear sky's sun already sits behind-right, where the Sun light comes from.
-                AssetDatabase.CreateAsset(m, path);
-            }
-            m.SetTexture("_Tex", cube);
-            EditorUtility.SetDirty(m);
-            return m;
+            return AssetDatabase.LoadAssetAtPath<Cubemap>(p);
         }
 
         /// <summary>{dir}/{tex}_{map}_{res} with whichever of .exr / .jpg / .png exists, or null.</summary>
@@ -1133,6 +1272,8 @@ namespace DeliveryDriver.EditorTools
                 var sky = SkyMaterial(SkyNames[i]);
                 if (sky == null) continue;
                 if (t.skybox == null || t.skyVersion < 1) t.skybox = sky;
+                var refl = SkyReflection(SkyNames[i]);
+                if (refl != null) t.reflectionCubemap = refl;
                 if (t.skyVersion < 1)
                 {
                     t.fogMatchesSky = true;
@@ -1366,6 +1507,7 @@ namespace DeliveryDriver.EditorTools
                 case int i: if (p.propertyType == SerializedPropertyType.Enum) p.enumValueIndex = i; else p.intValue = i; break;
                 case bool b: p.boolValue = b; break;
                 case string s: p.stringValue = s; break;
+                case Vector3 v: p.vector3Value = v; break;
             }
             so.ApplyModifiedPropertiesWithoutUndo();
         }

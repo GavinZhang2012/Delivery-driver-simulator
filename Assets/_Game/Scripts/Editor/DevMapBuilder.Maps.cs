@@ -222,6 +222,8 @@ namespace DeliveryDriver.EditorTools
             BuildKickerChunks(list);
             BuildCarHopChunks(list);
             BuildTrafficChunks(list);
+            BuildMoreChunks(list);
+            BuildMoverChunks(list);   // After BuildMoreChunks: it clears MorePools, which these add to.
         }
 
         // ---- Oncoming traffic you jump ONTO ---------------------------------------------------------
@@ -249,6 +251,7 @@ namespace DeliveryDriver.EditorTools
             // Dark windscreen strip flush with the roof, so the roof still reads as flat and walkable.
             Prim(PrimitiveType.Cube, "Windscreen", car.transform, new Vector3(0f, 0.5f, -0.28f), new Vector3(0.86f, 0.02f, 0.18f), "Tyre");
             Prim(PrimitiveType.Cube, "RoofSign", car.transform, new Vector3(0f, 0.5f, 0.05f), new Vector3(0.3f, 0.02f, 0.1f), "Headlight");
+            SkinVehicle(car, TaxiModel, TaxiYellow);                            // A low coupe painted taxi yellow.
         }
 
         /// <summary>count hop cars nose to tail (gap m between bumpers) in one lane, all setting off together.</summary>
@@ -366,9 +369,16 @@ namespace DeliveryDriver.EditorTools
         private static void ParkedCar(Chunk c, int lane, float z, float length = 5f)
         {
             float x = LX(lane), w = ObstacleWidth;
-            Wedge(c, "ParkedCar_Front", z, z + CarSlope, CarRoof, x, w, "ParkedCar");
-            Box("ParkedCar_Roof", c.Geometry, new Vector3(x, CarRoof * 0.5f, z + CarSlope + (length - CarSlope) * 0.5f),
+            var front = Wedge(c, "ParkedCar_Front", z, z + CarSlope, CarRoof, x, w, "ParkedCar");
+            var roof = Box("ParkedCar_Roof", c.Geometry, new Vector3(x, CarRoof * 0.5f, z + CarSlope + (length - CarSlope) * 0.5f),
                 new Vector3(w, CarRoof, length - CarSlope), "ParkedCar", groundLayer);
+            if (ParkedCarModel(c, x, z, length, CarRoof, w))
+            {
+                // A real car on top: the ramp + roof stay as the (now invisible) ground you run on.
+                Object.DestroyImmediate(front.GetComponent<MeshRenderer>());
+                Object.DestroyImmediate(roof.GetComponent<MeshRenderer>());
+                return;
+            }
             foreach (float wz in new[] { z + 0.9f, z + length - 0.9f })
                 foreach (float sx in new[] { -1f, 1f })
                 {
@@ -656,6 +666,7 @@ namespace DeliveryDriver.EditorTools
             Set(hazard, "driveSpeed", 10f);
             foreach (float x in new[] { -0.8f, 0.8f })
                 Prim(PrimitiveType.Cube, "Headlight", car.transform, new Vector3(x / ObstacleWidth, 0.1f, -0.51f), new Vector3(0.45f / ObstacleWidth, 0.2f / 1.7f, 0.04f), "Headlight");
+            SkinVehicle(car, Pick(CarModels, car.transform.localPosition));   // Sedan / police car / SUV from the vehicle pack.
         }
 
         /// <summary>A full-width snowboard kicker (a ramp on foot; big air on the snowboard).</summary>
@@ -683,6 +694,7 @@ namespace DeliveryDriver.EditorTools
         {
             var wall = Box("BreakableBarrier", c.Obstacles, new Vector3(0f, 1.3f, z), new Vector3(LaneWidth * 3f + 0.6f, 2.6f, 0.6f), "Breakable", obstacleLayer);
             Reason(wall.AddComponent<BreakableBarrier>(), "Failed to punch through a load-bearing plot device");
+            SkinPunchWall(wall);   // A row of concrete T-wall slabs (green box if the models are missing).
         }
 
         /// <summary>Gives each TrackTheme its own chunks (by name). Chunks not listed stay Dev-Map only.</summary>
@@ -691,7 +703,7 @@ namespace DeliveryDriver.EditorTools
             for (int i = 0; i < themes.Length && i < MapPools.Length; i++)
             {
                 var pool = new List<TrackSegment>();
-                foreach (string name in MapPools[i])
+                foreach (string name in PoolNames(i))
                 {
                     var seg = chunks.Find(s => s != null && s.name == name);
                     if (seg != null) pool.Add(seg); else Debug.LogWarning($"[DevMapBuilder] Map pool {themes[i].name}: no chunk '{name}'.");

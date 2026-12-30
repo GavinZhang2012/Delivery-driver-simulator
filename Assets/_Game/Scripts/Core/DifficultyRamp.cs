@@ -8,7 +8,8 @@ namespace DeliveryDriver.Core
     /// Distance-based difficulty. As the run's distance grows it:
     ///   - raises the player's BASE forward speed (start speed + speedRampRate per 100 m, capped at maxForwardSpeed),
     ///   - tightens the spawner's minReactionTime toward minReactionTimeFloor (never below it),
-    ///   - slightly raises the chance a breather chunk is swapped for one with obstacles (up to a cap).
+    ///   - raises the chance a breather chunk is swapped for one with obstacles, in step with the speed.
+    /// Speed is the ONLY difficulty: every chunk is equally likely all run (SegmentSpawner ignores Easy/Medium/Hard).
     ///
     /// It only drives neutral hooks (PlayerController.BaseSpeedOverride, SegmentSpawner.SetReactionTightening
     /// and ObstacleDensityBias), so movement maths, power-ups and the reaction-spacing rule are untouched.
@@ -40,9 +41,9 @@ namespace DeliveryDriver.Core
         [Header("Obstacle Density")]
         [Tooltip("Chance a breather chunk (no obstacles) is swapped for one with obstacles from the very start of a run.")]
         [SerializeField, Range(0f, 1f)] private float obstacleDensityBase = 0.5f;
-        [Tooltip("Extra chance per 100 m that a breather chunk is swapped for one with obstacles.")]
+        [Tooltip("Unused: the swap chance now follows the speed (base -> cap). Kept so TrackTheme overrides still load.")]
         [SerializeField, Min(0f)] private float obstacleDensityRamp = 0.015f;
-        [Tooltip("The swap chance never goes above this.")]
+        [Tooltip("Swap chance at the top speed.")]
         [SerializeField, Range(0f, 1f)] private float obstacleDensityCap = 0.85f;
 
         private TrackTheme theme;
@@ -62,7 +63,8 @@ namespace DeliveryDriver.Core
         public float Difficulty01 => player == null ? 0f : Mathf.InverseLerp(player.StartSpeed, MaxForwardSpeed, currentSpeed);
         /// <summary>Base speed / start speed (1.0 at the start of a run).</summary>
         public float SpeedMultiplier => player != null && player.StartSpeed > 0f ? currentSpeed / player.StartSpeed : 1f;
-        public float ObstacleDensityBias => Mathf.Min(obstacleDensityCap, obstacleDensityBase + ObstacleDensityRamp * RampDistance / 100f);
+        /// <summary>Breather swap chance: follows the SPEED (base at the start speed, cap at the top speed).</summary>
+        public float ObstacleDensityBias => Mathf.Lerp(obstacleDensityBase, Mathf.Max(obstacleDensityBase, obstacleDensityCap), Difficulty01);
 
         public float TargetSpeedAt(float distance)
         {

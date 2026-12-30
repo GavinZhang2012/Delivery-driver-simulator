@@ -6,6 +6,8 @@ Headless (Blender 5.3):
       <partly_cloudy.exr> <overcast.exr> <night.exr>
 
 Per sky:
+  0. Outputs Sky_<Map>.exr (full 4K: the skybox, drawn as a panorama, no cubemap downsizing) and
+     Sky_<Map>_Reflect.exr (1024 wide: Unity convolves it into the reflection cubemap).
   1. Keep only the CLEAR TOP of the image. The "puresky" HDRIs have a blurred fake reflection below the
      horizon and a hazy band just above it, and the chase camera (looking ~17 deg down) sees almost nothing
      but that. So the source from CLEAR_FROM deg up to the zenith is remapped to fill output elevations
@@ -26,11 +28,23 @@ SKIES = [
     ("Sky_Frostbite", 1.0, 40.0, 5.0),      # kloofendal_overcast_puresky: flat grey band to ~5 deg
     ("Sky_ZeroG", 4.0, 40.0, 0.0),          # NightSkyHDRI009: stars all the way down; just drop the green ground haze
 ]
-MIRROR_AT = -15.0   # Output elevation where the remapped sky is mirrored (well below anything the camera sees).
+MIRROR_AT = -4.0    # Output elevation where the remapped sky is mirrored (the far end of the road sits at ~-1 deg).
+SHARPEN = 0.6       # Unsharp mask (log space, so no halos round the sun): 4K over 360 deg is ~11 px/deg vs ~15 on screen.
+REFLECT_W = 1024    # The small copy Unity turns into the reflection cubemap (Sky_<Map>_Reflect.exr).
 
 args = sys.argv[sys.argv.index("--") + 1:]
 out_dir, sources = args[0], args[1:]
 LUM = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+
+def blur(a, sigma=1.2):
+    r = int(sigma * 3); k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2); k /= k.sum()
+    out = sum(np.roll(a, i, axis=1) * k[i + r] for i in range(-r, r + 1))            # wraps round 360 deg
+    pad = np.concatenate([out[:1].repeat(r, 0), out, out[-1:].repeat(r, 0)], 0)
+    return sum(pad[r + i: r + i + a.shape[0]] * k[i + r] for i in range(-r, r + 1))
+
+def sharpen(rgb):
+    lg = np.log(np.maximum(rgb, 1e-4))
+    return np.exp(lg + SHARPEN * (lg - blur(lg))).astype(np.float32)
 
 def remap_rows(px, clear_from):
     """Rows: Blender row 0 = bottom = -90 deg. Output elevation e -> source elevation s (linear between rows)."""
@@ -50,6 +64,7 @@ for (name, exposure, max_lum, clear_from), src in zip(SKIES, sources):
     px = np.empty(w * h * 4, dtype=np.float32)
     img.pixels.foreach_get(px)
     px = remap_rows(px.reshape(h, w, 4), clear_from)
+    px[:, :, :3] = sharpen(px[:, :, :3])
     rgb = px[:, :, :3] * exposure
     lum = rgb @ LUM
     sun_row, sun_col = np.unravel_index(np.argmax(lum), lum.shape)
@@ -67,6 +82,12 @@ for (name, exposure, max_lum, clear_from), src in zip(SKIES, sources):
     s.exr_codec = "PIZ"
     s.color_mode = "RGB"
     out.save_render(f"{out_dir}/{name}.exr", scene=bpy.context.scene)   # EXR = linear, no view transform.
+    small = bpy.data.images.new(name + "_Reflect", w, h, alpha=False, float_buffer=True)
+    small.colorspace_settings.name = img.colorspace_settings.name
+    small.pixels.foreach_set(np.ascontiguousarray(px).ravel())
+    small.scale(REFLECT_W, REFLECT_W // 2)
+    small.save_render(f"{out_dir}/{name}_Reflect.exr", scene=bpy.context.scene)
+    bpy.data.images.remove(small)
 
     def mean(a): return np.round(a.reshape(-1, 3).mean(0), 3).tolist()
     print(f"{name}: {w}x{h}, clear from {clear_from} deg, x{exposure}, {int(hot.sum())} px clamped | "

@@ -135,9 +135,12 @@ namespace DeliveryDriver.EditorTools
         }
 
         /// <summary>Tall thin wall: too high to jump, too low to slide under. Dodge only.</summary>
-        private static void Wall(Chunk c, int lane, float z) =>
-            Reason(Box("FullWall", c.Obstacles, new Vector3(LX(lane), 2.25f, z), new Vector3(ObstacleWidth, 4.5f, 1f), "Wall", obstacleLayer).AddComponent<Obstacle>(),
-                "Discovered the wall was load-bearing. So was your face.");
+        private static void Wall(Chunk c, int lane, float z)
+        {
+            var box = Box("FullWall", c.Obstacles, new Vector3(LX(lane), 2.25f, z), new Vector3(ObstacleWidth, 4.5f, 1f), "Wall", obstacleLayer);
+            Reason(box.AddComponent<Obstacle>(), "Discovered the wall was load-bearing. So was your face.");
+            SkinBlock(box, Mathf.RoundToInt(z * 5f) + lane);   // Tall construction hoarding (red wall if the models are missing).
+        }
 
         /// <summary>
         /// A lane walled off from z0 to z1, built from 3 m tall blocks laid end to end (each under the
@@ -148,8 +151,11 @@ namespace DeliveryDriver.EditorTools
             int n = Mathf.Max(1, Mathf.RoundToInt((z1 - z0) / 3f));
             float len = (z1 - z0) / n;
             for (int i = 0; i < n; i++)
-                Reason(Box("SqueezeWall", c.Obstacles, new Vector3(LX(lane), 2f, z0 + len * (i + 0.5f)), new Vector3(ObstacleWidth, 4f, len), "Wall", obstacleLayer).AddComponent<Obstacle>(),
-                    "Squeezed into a gap that was never there");
+            {
+                var box = Box("SqueezeWall", c.Obstacles, new Vector3(LX(lane), 2f, z0 + len * (i + 0.5f)), new Vector3(ObstacleWidth, 4f, len), "Wall", obstacleLayer);
+                Reason(box.AddComponent<Obstacle>(), "Squeezed into a gap that was never there");
+                SkinBlock(box, i + lane * 7);   // Hoarding along the lane (red blocks if the models are missing).
+            }
         }
 
         /// <summary>Wrong-way delivery van: parked at z until you get close, then drives `travel` metres toward you.</summary>
@@ -161,6 +167,7 @@ namespace DeliveryDriver.EditorTools
             Set(hazard, "travel", travel);
             foreach (float x in new[] { -0.8f, 0.8f })   // Headlights on the side facing you (local, unscaled via a child).
                 Prim(PrimitiveType.Cube, "Headlight", van.transform, new Vector3(x / ObstacleWidth, -0.15f, -0.51f), new Vector3(0.5f / ObstacleWidth, 0.25f / 2.2f, 0.04f), "Headlight");
+            SkinVehicle(van, Pick(VanModels, van.transform.localPosition));   // Post van / service truck from the vehicle pack.
         }
 
         private static void Bonus(Chunk c) => Set(c.Segment, "bonusMystery", true);
@@ -194,9 +201,13 @@ namespace DeliveryDriver.EditorTools
                 var col = o.GetComponent<Collider>();
                 if (col == null) continue;
                 var b = col.bounds;
-                float a = b.min.z;
-                if (o is MovingHazard mh) { a -= mh.Travel; if (mh.Hoppable) elevated = true; }
-                spans.Add(new Vector2(a, b.max.z));
+                if (o is MovingHazard mh)
+                {
+                    b = mh.SweepOf(b);
+                    // Hop cars lift you up; flyers are head height: no duck signs that could catch you mid-jump.
+                    if (mh.Pass != MovingHazard.PassBy.Dodge) elevated = true;
+                }
+                spans.Add(new Vector2(b.min.z, b.max.z));
             }
             foreach (var col in c.Geometry.GetComponentsInChildren<Collider>(true))
             {
@@ -250,8 +261,8 @@ namespace DeliveryDriver.EditorTools
                     bool inVanPath = false;
                     foreach (var v in vans)
                     {
-                        var b = v.GetComponent<Collider>().bounds;
-                        if (Mathf.Abs(b.center.x - x) < 1f && z > b.min.z - v.Travel - 2f && z < b.max.z + 2f) inVanPath = true;
+                        var b = v.SweepOf(v.GetComponent<Collider>().bounds);
+                        if (x > b.min.x - 0.3f && x < b.max.x + 0.3f && z > b.min.z - 2f && z < b.max.z + 2f) inVanPath = true;
                     }
                     if (inVanPath) continue;
 

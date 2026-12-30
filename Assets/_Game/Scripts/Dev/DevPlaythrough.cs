@@ -142,10 +142,13 @@ namespace DeliveryDriver.Dev
                     if (!o.isActiveAndEnabled) continue;
                     var col = o.GetComponent<Collider>();
                     if (!col.enabled) continue;
-                    bool hop = o is MovingHazard hm && hm.Hoppable;
-                    Bounds b = o is MovingHazard mh && !hop ? mh.SweepBounds : col.bounds;   // Oncoming: avoid its whole path (hop cars: jump onto them where they are).
+                    // Oncoming (dodge) and crossers: avoid / meet their whole path. Hop cars, rollers and flyers coming
+                    // at us: jump onto / over or slide under them where they are, allowing for how fast they close in.
+                    var mv = o as MovingHazard;
+                    bool tracked = mv != null && mv.Pass != MovingHazard.PassBy.Dodge && !mv.Crossing;
+                    Bounds b = mv != null && !tracked ? mv.SweepBounds : col.bounds;
                     if (b.max.z < front - 0.8f || b.min.z - front > look) continue;
-                    ahead.Add(new Info { b = b, kind = Classify(o, b, groundY), lane = LaneOf(b), closing = hop && ((MovingHazard)o).IsDriving ? ((MovingHazard)o).DriveSpeed : 0f });
+                    ahead.Add(new Info { b = b, kind = Classify(o, b, groundY), lane = LaneOf(b), closing = tracked && mv.IsDriving ? mv.DriveSpeed : 0f });
                 }
             }
 
@@ -183,8 +186,8 @@ namespace DeliveryDriver.Dev
                     if (player.IsGrounded && dist < (speed + th.closing) * 0.2f + 0.6f) player.RequestJump();   // Hop cars close in faster.
                     break;
                 case Kind.High:
-                    if (!player.IsGrounded && dist < speed * 0.45f + 1f) player.RequestSlide();        // fast-fall under it
-                    else if (player.IsGrounded && !player.IsSliding && dist < speed * 0.25f + 1f) player.RequestSlide();
+                    if (!player.IsGrounded && dist < (speed + th.closing) * 0.45f + 1f) player.RequestSlide();        // fast-fall under it
+                    else if (player.IsGrounded && !player.IsSliding && dist < (speed + th.closing) * 0.25f + 1f) player.RequestSlide();   // Flyers close in faster.
                     break;
                 case Kind.Breakable:
                     if (dist < 3f) player.RequestPunch();

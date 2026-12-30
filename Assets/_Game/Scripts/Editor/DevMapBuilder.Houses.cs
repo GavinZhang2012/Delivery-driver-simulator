@@ -113,11 +113,13 @@ namespace DeliveryDriver.EditorTools
             HouseMaterials();
             var rng = new System.Random(StableHash(c.Name));
             int lastLeft = -1, lastRight = -1;
-            foreach (float z in dense ? new[] { 4f, 8f, 12f, 16f, 20f, 24f, 28f, 32f, 36f } : new[] { 4f, 12f, 20f, 28f, 36f })
+            var houseZ = dense ? new[] { 4f, 8f, 12f, 16f, 20f, 24f, 28f, 32f, 36f } : new[] { 4f, 12f, 20f, 28f, 36f };
+            foreach (float z in houseZ)
             {
                 House(c, -1, z, rng, ref lastLeft, dense);
                 House(c, 1, z, rng, ref lastRight, dense);
             }
+            StreetProps(c, houseZ, dense);   // DevMapBuilder.Props.cs: street lights, trees, hydrants, benches, bikes.
         }
 
         private static int StableHash(string s)
@@ -283,7 +285,7 @@ namespace DeliveryDriver.EditorTools
 
             var mail = Dressing("Mailbox", m => { m.Box("Frame", new Vector3(0f, 0.6f, 0f), new Vector3(0.07f, 0.92f, 0.07f)); m.Box("Mailbox", new Vector3(0f, 1.16f, 0f), new Vector3(0.42f, 0.22f, 0.24f)); });
             MeshPart("Mailbox", root, mail.mesh, mail.mats).transform.localPosition = new Vector3(2.85f, 0f, 1.3f);
-            if (!dense)
+            if (!dense && PropModel("Tree_A") == null)   // Box tree only if the real trees (Art/Props) are missing.
             {
                 var tree = Dressing("Tree", m =>
                 {

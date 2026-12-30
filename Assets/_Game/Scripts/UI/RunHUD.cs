@@ -39,13 +39,11 @@ namespace DeliveryDriver.UI
         [SerializeField] private SettingsPanel settings;
 
         [Header("Readability")]
-        [Tooltip("Dark translucent panel sized to the top-center order text (hidden when there's no text).")]
+        [Tooltip("Panel behind the old top-center order text. Kept only so it can be hidden.")]
         [SerializeField] private RectTransform orderBacking;
         [Tooltip("Dark translucent panel behind Tips / Distance / Score.")]
         [SerializeField] private RectTransform statsBacking;
         [SerializeField] private Vector2 backingPadding = new Vector2(18f, 8f);
-        [Tooltip("While the F1 debug box is showing, the order text moves down to sit this far below it.")]
-        [SerializeField, Min(0f)] private float debugBoxGap = 12f;
 
         [Header("Tips pulse")]
         [Tooltip("TIPS grows by this fraction and flashes this colour each time money comes in.")]
@@ -64,15 +62,11 @@ namespace DeliveryDriver.UI
         private float bannerUntil = -1f;
         private int shownTips = -1, shownDistance = -1, shownScore = -1;
 
-        private GreyboxDebugHud debugHud;
-        private Canvas canvas;
-        private float orderBaseY;
-
         private void Awake()
         {
-            canvas = GetComponentInParent<Canvas>();
-            debugHud = FindAnyObjectByType<GreyboxDebugHud>();   // Once, not per frame.
-            if (orderText != null) orderBaseY = orderText.rectTransform.anchoredPosition.y;
+            // The top-centre "Next package / Next house" line was removed: hide its scene objects.
+            if (orderText != null) orderText.gameObject.SetActive(false);
+            if (orderBacking != null) orderBacking.gameObject.SetActive(false);
             if (flow == null) return;
             player = flow.Player;
             if (player != null)
@@ -151,30 +145,6 @@ namespace DeliveryDriver.UI
             if (hudRoot == null || !hudRoot.activeSelf) return;
             Vector2 pad = backingPadding;
 
-            if (orderText != null)
-            {
-                var ort = orderText.rectTransform;
-                float y = orderBaseY;
-                if (debugHud != null && debugHud.StatsShowing)
-                {
-                    float scale = canvas != null && canvas.scaleFactor > 0f ? canvas.scaleFactor : 1f;
-                    y = Mathf.Min(orderBaseY, -(GreyboxDebugHud.StatsRect.yMax / scale + debugBoxGap));   // IMGUI is in screen pixels.
-                }
-                ort.anchoredPosition = new Vector2(ort.anchoredPosition.x, y);
-
-                if (orderBacking != null)
-                {
-                    bool show = !string.IsNullOrEmpty(orderText.text);
-                    if (orderBacking.gameObject.activeSelf != show) orderBacking.gameObject.SetActive(show);
-                    if (show)
-                    {
-                        Vector2 size = orderText.GetPreferredValues(orderText.text, ort.rect.width, 0f);
-                        orderBacking.sizeDelta = new Vector2(Mathf.Min(size.x, ort.rect.width) + pad.x * 2f, size.y + pad.y * 2f);
-                        orderBacking.anchoredPosition = new Vector2(ort.anchoredPosition.x, y + pad.y);
-                    }
-                }
-            }
-
             if (statsBacking != null && tipsText != null && distanceText != null)
             {
                 float w = Mathf.Max(tipsText.preferredWidth, distanceText.preferredWidth, scoreText != null ? scoreText.preferredWidth : 0f);
@@ -214,8 +184,6 @@ namespace DeliveryDriver.UI
             int d = Mathf.FloorToInt(player.Distance);
             if (d != shownDistance) { shownDistance = d; distanceText.text = $"{d} m"; }
 
-            if (orderText != null)
-                orderText.text = director != null && !player.IsCrashed ? director.Status : "";
 
             if (powerUpText != null)
             {

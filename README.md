@@ -382,8 +382,8 @@ Every map also has a traffic opener in its intro list (Intro_MainStreetTraffic, 
 ## Density (keeping it busy)
 
 - **Reaction spacing** is back down to 0.55 s (0.75 s on Frostbite) now that the higher camera shows what's behind each row.
-- **Difficulty phases come sooner:** Medium chunks from 150 m (was 400), Hard from 500 m (was 1200). Weights: 30/70/0 then 10/45/45.
-- **Fewer empty chunks:** a breather (no obstacles) is swapped for a real chunk 50% of the time from the start, rising to 85% (`DifficultyRamp.obstacleDensityBase` / `Cap`).
+- **No difficulty phases:** every chunk in a map's pool is equally likely from the first metre (the Easy/Medium/Hard tag is ignored). A chunk can't repeat until 6 others have been placed (`SegmentSpawner.recentCount`). The only thing that ramps is the speed (and the reaction spacing and breather swaps that follow it).
+- **Fewer empty chunks:** a breather (no obstacles) is swapped for a real chunk 50% of the time at the start speed, rising with speed to 85% at the top speed (`DifficultyRamp.obstacleDensityBase` / `Cap`).
 - **FillGaps** (DevMapBuilder.Patterns.cs) runs on every chunk at build time: any stretch of 14 m or more with nothing in any lane gets a single-lane hurdle or duck sign in the middle, repeated until no long gap is left. It skips breathers, kicker/ramp chunks and the Choice Tunnel, and only uses hurdles in chunks with parked cars, platforms or hop cars (a duck sign could catch you mid-air).
 
 ## Sky remap (clear top only)
@@ -393,3 +393,30 @@ The "puresky" HDRIs are blurry below the horizon and hazy just above it, which i
 ## Sidewalks
 
 Each side is a 0.35 m textured slab (top at CurbHeight 0.14, as before) on a plain concrete `SidewalkBase` that reaches 3 m below the road, from the road edge out to x 20 (was 13: deep buildings could overhang). The base carries the only sidewalk collider (Ground layer), sized up through the slab so its top is flush with the walking surface. Both stretch with the chunk like the road.
+
+## 20 more chunks per map (DevMapBuilder.More.cs)
+
+`BuildMoreChunks` adds 60 chunks (per map: 6 Easy, 8 Medium, 6 Hard), each registered straight into its map's pool (`MorePools`, merged by `PoolNames` in AssignChunkPools). Same rules as the rest: the open lane moves at most one lane per row, everything (hazard sweeps included) stays in z 4..36, nothing before a kicker wall, no deadly walls in a hop car's lane.
+
+- **Main Street** (`*_MS_*`): Crosswalk, BinDay, PorchHop, TaxiLane, SlowVan, KnockKnock / DoubleParked, PunchAndDuck, TaxiChain, SedanSlalom, RoofRun, WrongWay, TaxiCross, ShopFronts / PunchTraffic, TaxiWave, Gauntlet, ParkingGarage, DoubleDecker, FinalMile.
+- **Frostbite** (`*_FB_*`, straight lines): Sledding, SnowmanRow, KickerLine, Drifts, Icicles, BigKicker / IceWallRight, TruckMiddle, FrozenLanes, SlideStack, SnowCars, KickerChain, TaxiGlide, WhiteOut / IceWallTwin, Avalanche, TruckSide, SnowConvoy, Bobsled, BigAirTaxis.
+- **Zero-G** (`*_ZG_*`, air time): Craters, PadHop, Satellites, LowOrbit, Bridge, TaxiFloat / ForceFieldLeft, ForceFieldOuter, PadSlalom, AsteroidBelt, Moonbridge, TaxiRelay, Spacewalk, PadStairs / ForceFieldDuo, MeteorShower, StarBridge, CometTrail, Gravity, PadGauntlet.
+
+### Sharp skies
+
+The skybox is now the full 4096 x 2048 EXR drawn directly by **Skybox/Panoramic** (Texture2D, BC6H, no mipmaps, U repeat / V clamp). As a cubemap, Unity resampled it to 1024 px faces, which blurred it. Reflections use `Sky_<Map>_Reflect.exr` (1024 wide), imported as a convolved 256 px cubemap (`TrackTheme.reflectionCubemap`). `prepare_skies.py` also mirrors at -4 deg instead of -15 (so the clear sky is stretched 1.1x instead of 1.28x) and applies a light log-space unsharp mask.
+
+## Roadside props (decoration only)
+
+`Tools/prepare_props.py` (Blender, headless) turns the downloaded models into `Assets/_Game/Art/Props/Prop_*.glb`: strips cameras / lights / floors / the retro bike's display globe, merges, decimates (the bikes came in at 0.5-1.5 M triangles), scales to real size, stands each on its base facing the road, shrinks textures to 512 px.
+
+| Prop | Size | Triangles |
+|---|---|---|
+| StreetLight (one pole + 20 m of wire) | 6.3 m tall | 6k |
+| Tree_A / B / C (split from tree_animate, static) | 3.3-4.8 m tall | 4-5k |
+| Grass (tree-pit patch) | 1.6 m | 14k |
+| Hydrant | 0.85 m | 3.5k |
+| Bench | 1.6 m | 5k |
+| RetroBike / Bike / Harley | 1.75 / 1.75 / 2.3 m | 11k / 60k / 15k |
+
+`DevMapBuilder.Props.cs` (`StreetProps`, called from `Houses`) places them on the sidewalks of every chunk: street lights every 20 m (wires join across chunks), a tree + grass between buildings, a hydrant on the curb most chunks, and 1-2 benches / parked bikes per side, all in two non-overlapping bands (curb |x| 5.65, inner |x| 6.45). No colliders, Default layer: pure scenery, never obstacles. Each carries a `StreetProp` marker so the reaction-spacing stretch moves it as one piece. If the importer's axes turn out mirrored, the builder detects it from the street light's wire and turns every prop 180°.

@@ -330,21 +330,18 @@ namespace DeliveryDriver.Track
                     targetRows.Add(face.center.z);
                     continue;
                 }
-                if (o is MovingHazard hop && hop.Hoppable)
+                if (o is MovingHazard mover && mover.Pass != MovingHazard.PassBy.Dodge)
                 {
-                    // Low oncoming car: a jump (onto its roof) anywhere along its drive. The earliest you can meet it
-                    // is where it stops, so the row starts there and runs back to where it set off.
-                    var sweepJ = b;
-                    sweepJ.Encapsulate(new Vector3(b.center.x, b.center.y, b.min.z - hop.Travel));
-                    pieces.Add((sweepJ, LaneClear.Jump));
+                    // Hop cars, rollers, flyers and crossers: a jump (or slide) anywhere along their path, in every
+                    // lane the path touches. The earliest you can meet a -Z mover is where it stops, so the row
+                    // starts there and runs back to where it set off; a crosser's row covers every lane it crosses.
+                    pieces.Add((mover.SweepOf(b), mover.Pass == MovingHazard.PassBy.SlideUnder ? LaneClear.Slide : LaneClear.Jump));
                     continue;
                 }
                 if (o is MovingHazard mh)
                 {
                     // Oncoming: its lane is closed for everything it will sweep, and where it stops is a row.
-                    var sweep = b;
-                    sweep.Encapsulate(new Vector3(b.center.x, b.center.y, b.min.z - mh.Travel));
-                    walls.Add(sweep);
+                    walls.Add(mh.SweepOf(b));
                     var parked = b;
                     parked.center -= new Vector3(0f, 0f, mh.Travel);
                     pieces.Add((parked, LaneClear.Dodge));

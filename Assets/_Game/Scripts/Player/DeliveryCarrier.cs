@@ -36,6 +36,8 @@ namespace DeliveryDriver.Player
 
         [Header("Throw")]
         [SerializeField] private Material projectileMaterial;
+        [Tooltip("Thrown package look (1 m long, scaled by projectileSize). Empty = a cube in projectileMaterial.")]
+        [SerializeField] private GameObject projectilePrefab;
         [Tooltip("Throw start, relative to the player's feet.")]
         [SerializeField] private Vector3 throwOrigin = new Vector3(0f, 1.3f, 0.4f);
         [SerializeField, Min(0.1f)] private float throwTime = 0.45f;
@@ -93,12 +95,18 @@ namespace DeliveryDriver.Player
 
         private Transform CreateProjectile()
         {
-            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);   // Pool warm-up only (and rare growth).
+            // Pool warm-up only (and rare growth): the package model if there is one, else a plain cube.
+            GameObject go;
+            if (projectilePrefab != null) go = Instantiate(projectilePrefab);
+            else
+            {
+                go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                if (projectileMaterial != null) go.GetComponent<Renderer>().sharedMaterial = projectileMaterial;
+            }
             go.name = "ThrownPackage";
-            Destroy(go.GetComponent<Collider>());
+            foreach (var col in go.GetComponentsInChildren<Collider>(true)) Destroy(col);
             go.transform.SetParent(poolRoot, false);
             go.transform.localScale = Vector3.one * projectileSize;
-            if (projectileMaterial != null) go.GetComponent<Renderer>().sharedMaterial = projectileMaterial;
             go.SetActive(false);
             return go.transform;
         }
