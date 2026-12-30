@@ -6,12 +6,13 @@ using UnityEngine;
 namespace DeliveryDriver.Player
 {
     /// <summary>
-    /// The current map's built-in gear (TrackTheme > Movement > Abilities). It is part of the level,
-    /// not a button: you have it the whole time you're on that map.
+    /// The current map's gear (TrackTheme > Movement > Abilities), switched on and off with E:
     ///
     ///   Main Street   Punch       E punches (handled by PlayerController.RequestPunch)
-    ///   Frostbite     Snowboard   always riding: a bit faster, and kickers (SnowboardRamp) launch you
-    ///   Zero-G        Rocket      always strapped on: much faster on the ground, and kickers launch you
+    ///   Frostbite     Snowboard   E: snowboard on / off. On: a bit faster, and kickers (SnowboardRamp) launch you
+    ///   Zero-G        Rocket      E: rocket on / off. On: much faster on the ground, and kickers launch you
+    ///
+    /// The board / rocket only shows while it's on. It starts off on every run and map switch.
     ///
     /// Levels are built around it: some walls can only be cleared by flying off a kicker, some roofs can
     /// only be reached that way, and packages hang along the arcs. Uses PlayerController's ability hooks
@@ -28,7 +29,7 @@ namespace DeliveryDriver.Player
         [SerializeField] private GameObject snowboardVisual;
 
         [Header("Rocket (Zero-G)")]
-        [Tooltip("x Run speed with the rocket (always on in Zero-G). It stays on the ground: you still jump, slide and dodge.")]
+        [Tooltip("x Run speed with the rocket on (E in Zero-G). It stays on the ground: you still jump, slide and dodge.")]
         [SerializeField, Min(1f)] private float rocketSpeedMultiplier = 1.5f;
         [SerializeField] private GameObject rocketVisual;
 
@@ -42,7 +43,30 @@ namespace DeliveryDriver.Player
         private float onRampTime = -99f;
 
         public bool OnSnowboard { get; private set; }
+        /// <summary>The player has switched this map's gear on (E). Off at the start of every run and on every map switch.</summary>
+        public bool GearOn { get; private set; }
+        private MovementModifiers gearMods;
         public bool RocketOn { get; private set; }
+        /// <summary>
+        /// The speed multiplier the current map's gear is heading to (read straight from the map's rules, so it's
+        /// right even in the frame the map changes, before the gear has eased in). Used for row spacing.
+        /// </summary>
+        public float TargetSpeedMultiplier
+        {
+            get
+            {
+                var mods = player != null ? player.Modifiers : null;
+                if (mods == null) return 1f;
+                return mods.Has(ThemeAbility.Rocket) ? rocketSpeedMultiplier : mods.Has(ThemeAbility.Snowboard) ? snowboardSpeedMultiplier : 1f;
+            }
+        }
+
+        /// <summary>Kickers launch you on this map (snowboard / rocket), also before the gear has switched on.</summary>
+        public bool MapLaunches
+        {
+            get { var m = player != null ? player.Modifiers : null; return m != null && (m.Has(ThemeAbility.Snowboard) || m.Has(ThemeAbility.Rocket)); }
+        }
+
         /// <summary>Kickers launch you (snowboard or rocket on).</summary>
         public bool CanLaunch => OnSnowboard || RocketOn;
         public int RampLaunches { get; private set; }
@@ -78,10 +102,12 @@ namespace DeliveryDriver.Player
         {
             if (player.IsCrashed) return;
 
-            // The map's gear is simply on while you're on that map.
+            // E switches the map's gear on / off (it starts off, and goes off again on a map switch).
             var mods = player.Modifiers;
-            SetSnowboard(mods.Has(ThemeAbility.Snowboard));
-            SetRocket(mods.Has(ThemeAbility.Rocket));
+            if (!ReferenceEquals(mods, gearMods)) { gearMods = mods; GearOn = false; }
+            if (GameInput.GearPressed && MapLaunches) GearOn = !GearOn;
+            SetSnowboard(GearOn && mods.Has(ThemeAbility.Snowboard));
+            SetRocket(GearOn && mods.Has(ThemeAbility.Rocket));
 
             float target = RocketOn ? rocketSpeedMultiplier : OnSnowboard ? snowboardSpeedMultiplier : 1f;
             float rate = Mathf.Max(0.05f, Mathf.Max(rocketSpeedMultiplier, snowboardSpeedMultiplier) - 1f) / speedEaseTime;
@@ -108,9 +134,13 @@ namespace DeliveryDriver.Player
             Toggled?.Invoke("Rocket", on);
         }
 
+        /// <summary>Switch the map's gear on / off from code (what E does). Ignored on maps without a snowboard / rocket.</summary>
+        public void SetGear(bool on) => GearOn = on && MapLaunches;
+
         /// <summary>Everything off at once (crash, restart).</summary>
         public void StopAll()
         {
+            GearOn = false;
             OnSnowboard = false;
             RocketOn = false;
             ramp = null;

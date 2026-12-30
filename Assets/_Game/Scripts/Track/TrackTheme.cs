@@ -58,14 +58,26 @@ namespace DeliveryDriver.Track
         public Color groundColor = new Color(0.3f, 0.3f, 0.32f);
         public Color laneLineColor = Color.white;
         public Color skyColor = new Color(0.6f, 0.75f, 0.9f);
+        [Header("Ground Materials (empty = greybox)")]
+        [Tooltip("Road surface on this map (e.g. Mat_Asphalt_MainStreet). Tiled in world space, so it never stretches.")]
+        public Material roadMaterial;
+        [Tooltip("Sidewalk slabs on this map (e.g. Mat_Sidewalk_MainStreet).")]
+        public Material sidewalkMaterial;
+        [Tooltip("Raised curb strips between road and sidewalk. Empty = greybox curb.")]
+        public Material curbMaterial;
+        [Tooltip("Metres of road per texture tile. Keep it a divisor of 40 (a chunk) for tidy numbers.")]
+        [Min(0.5f)] public float roadTileMetres = 4f;
+        [Tooltip("Metres of sidewalk / curb per texture tile.")]
+        [Min(0.5f)] public float sidewalkTileMetres = 2.5f;
+
         [Header("Distance Fog (ExponentialSquared)")]
         [Tooltip("Fog colour = Sky Color, so the far end of the street melts into the horizon. Untick to use Fog Color.")]
         public bool fogMatchesSky = true;
         [Tooltip("Used only when Fog Matches Sky is off.")]
         public Color fogColor = new Color(0.7f, 0.8f, 0.9f);
         [Tooltip("ExponentialSquared density. ~0.012-0.018: the street fades out over the last 100-150 m. 0 = no fog. Tweak live in Play Mode.")]
-        [Range(0f, 0.05f)] public float fogDensity = 0.014f;
-        [HideInInspector] public int fogVersion;   // DevMapBuilder: 1 = moved to ExponentialSquared defaults (never re-applied after).
+        [Range(0f, 0.05f)] public float fogDensity = 0.011f;
+        [HideInInspector] public int fogVersion;   // DevMapBuilder: 1 = ExponentialSquared defaults, 2 = 20% thinner (each applied once).
 
         /// <summary>The fog colour actually used.</summary>
         public Color FogColor => fogMatchesSky ? skyColor : fogColor;

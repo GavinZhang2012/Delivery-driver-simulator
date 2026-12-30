@@ -56,6 +56,7 @@ MonoBehaviour:
   - {fileID: 5098775249446083936, guid: 4ed676a1d0cad214fae103ab57853e41, type: 3}
   introChunks:
   - {fileID: 1815602634123055278, guid: f554ad50b849caf4d9bd7fb2bffb569a, type: 3}
+  - {fileID: 9036509302509545808, guid: 91e58261a5ef71943bdefb1779bee960, type: 3}
   - {fileID: 2191872348113446364, guid: 610810f96fd47b943a4cee1b8e5ca4f5, type: 3}
   minReactionTime: 0
   postActionRecoveryTime: 0
@@ -66,7 +67,12 @@ MonoBehaviour:
   groundColor: {r: 0.78, g: 0.9, b: 0.97, a: 1}
   laneLineColor: {r: 0.35, g: 0.6, b: 0.85, a: 1}
   skyColor: {r: 0.82, g: 0.9, b: 0.97, a: 1}
+  roadMaterial: {fileID: 0}
+  sidewalkMaterial: {fileID: 0}
+  curbMaterial: {fileID: 0}
+  roadTileMetres: 4
+  sidewalkTileMetres: 2.5
   fogMatchesSky: 1
   fogColor: {r: 0.9, g: 0.95, b: 1, a: 1}
-  fogDensity: 0.015
-  fogVersion: 1
+  fogDensity: 0.012
+  fogVersion: 2

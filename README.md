@@ -26,11 +26,11 @@ There are no coins, Tips markers or item boxes on the road. Deliveries are the o
 
 `DeliveryDirector` (on the Track object) keeps the road busy:
 1. **Packages:** every chunk gets 7-10 brown packages, the first about 40 m into a run: roughly one every 5 m, spread over all 3 lanes. Besides the hand-placed spots, the builder adds a package spot every 3 m in each lane wherever it's reachable (no obstacle in or over it, not in an oncoming van's path). Running through one gives +10 score.
-2. **Houses:** houses line both sides of the whole road, one every 8 m. Most are **red** and want nothing. Each package turns one house 1-3 chunks ahead **purple**, which is its address, so many orders are open at once. Once a house gets its package, it flashes and goes back to red.
+2. **Houses:** houses line both sides of the whole road, one every 8 m. They are 48 imported Tokyo shop buildings, and most want nothing. Each package lights up one house 1-3 chunks ahead (its stoop and windows turn **gold**), which is its address, so many orders are open at once. The gold beacon marks the next one. Once a house gets its package, it flashes and goes back to normal.
 3. **Delivering:** pass the house in **any lane** with the package and it's thrown to the porch automatically (its invisible porch zone covers the whole road; there's no marking on the ground). The house flashes gold, then white; you get +1 tip and +50 score. Every time your Tips go up, a big outlined green **+$N** punches into the feed on the right side of the screen and the TIPS counter pulses green (`TipFeed`; yellow with x2 during Double Tips), as well as the +$N that floats over the porch.
 4. **Missed packages:** a package you don't pick up just disappears behind you: no banner, no penalty. Driving past a house while still holding its package quietly drops that package (counted in the dev stats only).
 5. **Collectable route:** each chunk's packages lie along ONE route you can follow and grab them all (`DeliveryDirector > Collectable Route`). Lane changes are only planned where there's room at the current speed (more on ice), never through a wall, never sideways up onto a platform, and each chunk's route starts where the last one ended. A bot that steers to the nearest package collects 100% on every map at 18 and 28 m/s (38-75 packages per 450 m), vs 64-75% with the old random spots.
-5. **Double packages:** about 1 in 4 spots (Double Chance) holds two boxes stacked together. Picking it up gives you both, and they go to one purple house; you throw both as you pass it. Each package of a double is worth **2×** (DeliveryCarrier > Double Multiplier): +20 each on pickup, +100 and 2 tips each on delivery. A double is worth 240 in all, against 120 for two singles. The HUD calls it "Next DOUBLE package" and shows the house as "x2", and you carry two stacked boxes.
+5. **Double packages:** about 1 in 4 spots (Double Chance) holds two boxes stacked together. Picking it up gives you both, and they go to one gold-lit house; you throw both as you pass it. Each package of a double is worth **2×** (DeliveryCarrier > Double Multiplier): +20 each on pickup, +100 and 2 tips each on delivery. A double is worth 240 in all, against 120 for two singles. The HUD calls it "Next DOUBLE package" and shows the house as "x2", and you carry two stacked boxes.
 
 The HUD's top line shows the next package's lane and distance, and the next house. All of these values are on the DeliveryDirector inspector (Packages Per Chunk, House After Chunks and so on).
 
@@ -156,6 +156,28 @@ Assets/TextMesh Pro         TMP Essential Resources (font, shaders, settings)
 - Punch walls need the Punch ability (`Obstacle.RequiredAbility`). The spawner hides them on maps that don't have it.
 - Sliding uses a tiny step offset so the CharacterController can't lift itself into DUCK signs.
 
+## Houses
+
+The houses are the 48 shop buildings from the Sketchfab "Tokyo scene (game ready)" pack (`C:\Users\apps\Downloads\tokyo-scene-gameready.zip`). `Tools/split_buildings.py` (Blender 5.3, headless) split them out of the scene into `Art/Buildings/TokyoBuildings.glb` (17 MB, imported by glTFast). Each building is one **Body** mesh (its own PBR materials, neon signs included) and one **Glass** mesh, turned so the shopfront (the side with the neon strip) faces the road. `Tools/tokyo_buildings.json` lists their sizes (1.2k-8k triangles each). Re-run the script to change which buildings are used:
+
+```
+blender -b --factory-startup --python Tools/split_buildings.py -- <scene.glb> Assets/_Game/Art/Buildings/TokyoBuildings.glb Tools/tokyo_buildings.json
+```
+
+- `DevMapBuilder.Houses.cs` (`TokyoHouse`) puts a random building in every house slot, with no two in a row on one side the same. A house is 2 renderers (body + glass) plus its stoop, mailbox and curb tree. No colliders on any of it.
+- Each building is scaled down (never up) to fit its slot: 7.8 m of frontage on normal chunks, 3.9 m on dense ones (a house every 4 m). Buildings that would need shrinking below 75% are skipped for that slot.
+- The glass uses the game's dark slate-blue `WindowGlass`. A house waiting for a package lights its stoop and windows **gold**.
+- Only the `Visual` child changes. The root, trigger zone and landing point (where the gold beacon stands) are where they always were. `HouseVariant` re-rolls a setback of ±0.3 m and a height change of ±6% each time a pooled chunk comes back.
+- If the glb is missing or not imported, the builder falls back to the 6 generated styles (suburban gable, colonial, modern flat-roof, bungalow, split-level, townhouse; Poly Haven stucco / wood textures, materials in `Art/Materials/Houses`).
+- **Licence:** the zip has no licence file. Check the model's Sketchfab page for its licence (and credit the author if it is CC-BY) before shipping.
+
+## Main Street PBR ground
+
+- Textures (Poly Haven `asphalt_04`, `cracked_concrete_02`, 2k: diffuse, OpenGL normal, roughness) live in `Art/Textures/MainStreet`. The builder makes `Art/Materials/MainStreet/Mat_Asphalt_MainStreet` (URP/Lit, base slightly darkened so the white lane lines pop, average smoothness 0.35), `Mat_Sidewalk_MainStreet` (matte, 0.15) and `Mat_Curb_MainStreet` (the concrete, a touch lighter). URP/Lit has no roughness slot, so each roughness map is converted once into a `_metallicSmoothness.png` (alpha = 1 - roughness) and Smoothness is scaled so the average hits the target.
+- They're set on the Main Street TrackTheme (**Ground Materials**: Road / Sidewalk / Curb Material, Road / Sidewalk Tile Metres). Other maps leave them empty and stay greybox. Any map can get its own.
+- **Tiling never stretches:** each road / sidewalk / curb renderer gets its texture tiling from its world position and size (`TrackSegment.ApplySurfaces`), so a chunk stretched for row spacing keeps 4 m asphalt tiles (2.5 m concrete), and the texture runs straight across chunk seams (re-anchored after a floating-origin shift too).
+- **Curb:** every chunk now has a visible 0.14 m curb strip and a sidewalk raised 0.14 m, both visual only. The original curb box is still there, invisible, with its collider unchanged.
+
 ## Fog and shadows
 
 - **Distance fog:** ExponentialSquared, coloured like each map's sky so the far street melts into the horizon. Tweak it per map on the TrackTheme asset (**Distance Fog > Fog Density**, about 0.012-0.018; changes show live in Play Mode). Untick **Fog Matches Sky** to pick your own **Fog Color**. The plain Dev Map uses **Dev Fog Density** on DevRunManager. Switching maps (Choice Tunnel or 1/2/3) swaps the fog straight away.
@@ -181,8 +203,8 @@ Assets/TextMesh Pro         TMP Essential Resources (font, shaders, settings)
 | brown box | a package |
 | two stacked brown boxes | double package (each worth 2×) |
 | yellow ? box | Priority Mystery Parcel (random power-up) |
-| red house | doesn't need a package (scenery) |
-| purple house | waiting for one of your packages (pass it in any lane) |
+| house, normal colours | doesn't need a package (scenery) |
+| house with gold stoop and windows | waiting for one of your packages (pass it in any lane) |
 | orange / cyan / indigo gates | Choice Tunnel to Main Street / Frostbite / Zero-G |
 
 ## How the Dev Map is wired
@@ -231,17 +253,17 @@ The `SegmentSpawner` makes sure consecutive obstacle rows are never closer than 
 
 To add sounds: open **`Assets/_Game/Prefabs/AudioManager.prefab`** and drop `.wav` files into the slots (edit the prefab, not the scene copy: the Dev Map scene is regenerated, the prefab never is). Per-map music goes on each TrackTheme asset. **Stage Tester > Test Audio Hooks** (Play Mode) has a button per hook plus live fire counts, so you can check the wiring before you have any clips.
 
-## Map gear (part of each level)
+## Map gear (E)
 
-Each map has its own gear (TrackTheme > Movement > Abilities), and the levels are built around it. `MapAbilities` on the Player puts the snowboard / rocket on automatically while you're on that map (no button), using their own PlayerController hooks (`AbilitySpeedMultiplier`, `LaunchToHeight`) so they never fight the power-ups.
+Each map has its own gear (TrackTheme > Movement > Abilities), and the levels are built around it. Press **E** to switch the snowboard / rocket on or off (`MapAbilities` on the Player). It only shows while it's on, and it starts **off** on every run and every map switch, so press E before the first kicker wall (the debug HUD's controls line says what E does). It uses their own PlayerController hooks (`AbilitySpeedMultiplier`, `LaunchToHeight`) so they never fight the power-ups.
 
 | Map | Gear | Details |
 |---|---|---|
 | Main Street | **Punch** (E / F / click) | Breaks the green full-width barriers. The map also has **cars**: big magenta boxes that drive at you (`Car` = MovingHazard, 10 m/s) |
-| Frostbite | **Snowboard** (always on) | x1.2 speed. Leaving the lip of a **snow-white kicker** (`SnowboardRamp`) launches you. **Violet ice walls** (`KickerObstacle`) can only be cleared off the kicker in front of them (lanes without one are closed), and **violet trucks** can only be landed on off their kicker (ride the roof for the packages, or dodge the truck). Packages hang along the arcs, so the kicker is the best line |
-| Zero-G | **Rocket** (always on) | x1.5 run speed on the ground (the map tops out at 24 m/s, so 36 m/s with the rocket, like the snowboard). White **launch pads** fire you over **violet force fields** |
+| Frostbite | **Snowboard** (E on / off) | x1.2 speed. Leaving the lip of a **snow-white kicker** (`SnowboardRamp`) launches you. **Violet ice walls** (`KickerObstacle`) can only be cleared off the kicker in front of them (lanes without one are closed), and **violet trucks** can only be landed on off their kicker (ride the roof for the packages, or dodge the truck). Packages hang along the arcs, so the kicker is the best line |
+| Zero-G | **Rocket** (E on / off) | x1.5 run speed on the ground (the map tops out at 24 m/s, so 36 m/s with the rocket, like the snowboard). White **launch pads** fire you over **violet force fields** |
 
-Every map opens with its own **intro chunk(s)** right after the start road (TrackTheme > Intro Chunks), also when you switch to it: Main Street = hurdles, a punch wall and a car; Frostbite = kicker over an ice wall, then a kicker onto a truck; Zero-G = pad over a force field, then floaty hops.
+Every map opens with its own **intro chunks** right after the start road (TrackTheme > Intro Chunks), also when you switch to it: Main Street = roadblocks, hurdles, a punch wall and a car, then a run of jump / slide / dodge rows; Frostbite = kicker over an ice wall, a run of obstacle rows, then a kicker onto a truck; Zero-G = pad over a force field, a run of obstacle rows, then hops and a launch pad. In the obstacle runs each row's way through is in the same lane as the last one or next to it.
 
 How the kicker maths works (heights, distances, slowest and fastest speeds) is in the comment above `KickerWall` in `DevMapBuilder.Maps.cs`. Kicker walls tell the row spacing how long you're in the air (`ObstacleRow.airSeconds`), so the next row never sits under your landing.
 

@@ -4,11 +4,11 @@ using UnityEngine;
 namespace DeliveryDriver.Track
 {
     /// <summary>
-    /// A house beside the road. Houses line the whole street; most are plain RED houses that want
-    /// nothing. When the DeliveryDirector makes one the address of a package it turns PURPLE, its
-    /// lilac porch band appears across the road and its trigger zone switches on. Pass it in any lane
-    /// while carrying the package and the DeliveryCarrier throws it to the porch. When it lands the
-    /// house flashes gold, then white, and goes back to red (it doesn't need anything any more).
+    /// A house beside the road. Houses line the whole street (6 styles, muted colours: DevMapBuilder.Houses);
+    /// most want nothing. When the DeliveryDirector makes one the address of a package its porch pad, door
+    /// and windows light up GOLD and its trigger zone switches on. Pass it in any lane while carrying the
+    /// package and the DeliveryCarrier throws it to the porch. When it lands those parts flash gold, then
+    /// white, and go back to normal (it doesn't need anything any more).
     /// Pooled with its chunk: TrackSegment.OnSpawned calls ResetTarget().
     /// </summary>
     [RequireComponent(typeof(Collider))]
@@ -24,9 +24,9 @@ namespace DeliveryDriver.Track
 
         [Header("Look (parallel arrays: renderer i uses material i)")]
         [SerializeField] private Renderer[] flashRenderers = new Renderer[0];
-        [Tooltip("Waiting for a package (purple).")]
+        [Tooltip("Waiting for a package (gold porch / door / windows).")]
         [SerializeField] private Material[] targetMaterials = new Material[0];
-        [Tooltip("Doesn't need a package (red).")]
+        [Tooltip("Doesn't need a package (normal look).")]
         [SerializeField] private Material[] plainMaterials = new Material[0];
 
         [Header("Flash")]

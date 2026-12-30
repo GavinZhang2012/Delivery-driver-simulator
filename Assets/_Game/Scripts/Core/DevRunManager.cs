@@ -26,7 +26,7 @@ namespace DeliveryDriver.Core
         [Tooltip("Dev Map colour guide: road stays neutral grey on every map. Untick to use each map's own colours.")]
         [SerializeField] private bool neutralRoad = true;
         [Tooltip("Fog density for the plain Dev Map profile (no map). Maps use their TrackTheme's Fog Density.")]
-        [SerializeField, Range(0f, 0.05f)] private float devFogDensity = 0.014f;
+        [SerializeField, Range(0f, 0.05f)] private float devFogDensity = 0.011f;
 
         public PlayerController Player => player;
         public SegmentSpawner Spawner => spawner;
@@ -102,7 +102,12 @@ namespace DeliveryDriver.Core
             if (t == null) { Debug.LogWarning($"[DevRunManager] Map slot {ThemeIndex} is empty."); return; }
 
             Color road = neutralRoad ? Grey(Mathf.Lerp(0.42f, 0.62f, t.groundColor.grayscale)) : t.groundColor;
-            spawner.SetTheme(t.movement, road);
+            spawner.SetTheme(t.movement, new SurfaceSet
+            {
+                road = t.roadMaterial, sidewalk = t.sidewalkMaterial, curb = t.curbMaterial,
+                roadTile = t.roadTileMetres, sidewalkTile = t.sidewalkTileMetres, curbTile = t.sidewalkTileMetres,
+                roadTint = road,
+            });
             spawner.SetSpacingOverrides(t.minReactionTime, t.postActionRecoveryTime);
             spawner.SetChunkPool(t.chunkPool);   // This map's own chunks from here on (track already laid stays).
             spawner.SetIntroChunks(t.introChunks);   // ...opening with its showcase chunk(s).

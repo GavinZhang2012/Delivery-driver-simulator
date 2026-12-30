@@ -1,0 +1,578 @@
+[
+ {
+  "name": "B00_AO_loft",
+  "frontage": 8.38,
+  "depth": 9.13,
+  "height": 11.6,
+  "faces": 4237,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B01_ATLAS_band",
+  "frontage": 5.29,
+  "depth": 9.93,
+  "height": 8.04,
+  "faces": 1432,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B02_FIVE_fins",
+  "frontage": 8.51,
+  "depth": 10.54,
+  "height": 6.34,
+  "faces": 2869,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B03_HACHI_band",
+  "frontage": 5.78,
+  "depth": 8.43,
+  "height": 6.34,
+  "faces": 1277,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B04_HANA_grid",
+  "frontage": 14.28,
+  "depth": 10.08,
+  "height": 18.24,
+  "faces": 4603,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B05_KADO_grid",
+  "frontage": 6.28,
+  "depth": 9.08,
+  "height": 15.0,
+  "faces": 3221,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B06_KASA_loft",
+  "frontage": 6.38,
+  "depth": 10.47,
+  "height": 8.04,
+  "faces": 2920,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B07_KIRI_band",
+  "frontage": 5.29,
+  "depth": 7.93,
+  "height": 6.34,
+  "faces": 1269,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B08_KITE_grid",
+  "frontage": 8.79,
+  "depth": 10.08,
+  "height": 19.94,
+  "faces": 3986,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B09_KOME_band",
+  "frontage": 4.29,
+  "depth": 5.43,
+  "height": 6.34,
+  "faces": 1233,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B10_KYO_loft",
+  "frontage": 7.38,
+  "depth": 8.97,
+  "height": 6.34,
+  "faces": 2299,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B11_MISO_loft",
+  "frontage": 6.88,
+  "depth": 8.48,
+  "height": 6.34,
+  "faces": 2259,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B12_MONO_loft",
+  "frontage": 6.38,
+  "depth": 9.63,
+  "height": 9.74,
+  "faces": 3762,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B13_NORI_grid",
+  "frontage": 14.29,
+  "depth": 10.08,
+  "height": 18.24,
+  "faces": 4921,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B14_NORTH_fins",
+  "frontage": 6.51,
+  "depth": 8.54,
+  "height": 8.04,
+  "faces": 2749,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B15_ORBIT_loft",
+  "frontage": 6.38,
+  "depth": 8.48,
+  "height": 8.04,
+  "faces": 2840,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B16_PALM_loft",
+  "frontage": 6.88,
+  "depth": 10.63,
+  "height": 9.74,
+  "faces": 3708,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B17_PLUS_grid",
+  "frontage": 10.29,
+  "depth": 8.58,
+  "height": 14.84,
+  "faces": 3796,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B18_RADIO_band",
+  "frontage": 3.79,
+  "depth": 5.43,
+  "height": 9.9,
+  "faces": 1844,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B19_RAMEN_fins",
+  "frontage": 5.01,
+  "depth": 9.04,
+  "height": 8.04,
+  "faces": 2711,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B20_RIN_grid",
+  "frontage": 6.78,
+  "depth": 10.08,
+  "height": 11.44,
+  "faces": 2836,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B21_SAKU_fins",
+  "frontage": 6.01,
+  "depth": 4.54,
+  "height": 6.34,
+  "faces": 1899,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B22_SEN_loft",
+  "frontage": 9.37,
+  "depth": 9.13,
+  "height": 13.14,
+  "faces": 5866,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B23_STAY_loft",
+  "frontage": 6.88,
+  "depth": 10.63,
+  "height": 9.74,
+  "faces": 3835,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B24_SUSHI_fins",
+  "frontage": 6.51,
+  "depth": 8.04,
+  "height": 4.64,
+  "faces": 1974,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B25_TABI_loft",
+  "frontage": 6.37,
+  "depth": 9.13,
+  "height": 9.74,
+  "faces": 3521,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B26_TOKI_grid",
+  "frontage": 7.79,
+  "depth": 8.58,
+  "height": 9.74,
+  "faces": 2879,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B27_TONE_band",
+  "frontage": 6.79,
+  "depth": 10.08,
+  "height": 11.44,
+  "faces": 1865,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B28_UME_grid",
+  "frontage": 9.29,
+  "depth": 11.58,
+  "height": 16.7,
+  "faces": 4194,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B29_YUKI_grid",
+  "frontage": 8.79,
+  "depth": 10.08,
+  "height": 19.94,
+  "faces": 3880,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B30_ZERO_band",
+  "frontage": 5.29,
+  "depth": 4.43,
+  "height": 4.64,
+  "faces": 1183,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B31_ZINC_band",
+  "frontage": 4.79,
+  "depth": 10.43,
+  "height": 8.04,
+  "faces": 1406,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B32_Shop_loft",
+  "frontage": 7.88,
+  "depth": 10.63,
+  "height": 14.84,
+  "faces": 6324,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B33_Shop_band",
+  "frontage": 8.79,
+  "depth": 10.08,
+  "height": 13.3,
+  "faces": 3677,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B34_Shop_fins",
+  "frontage": 8.51,
+  "depth": 8.54,
+  "height": 6.34,
+  "faces": 2785,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B35_Shop_band",
+  "frontage": 5.29,
+  "depth": 7.93,
+  "height": 8.04,
+  "faces": 1647,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B36_Shop_loft",
+  "frontage": 8.38,
+  "depth": 9.13,
+  "height": 16.54,
+  "faces": 7137,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B37_Shop_fins",
+  "frontage": 6.51,
+  "depth": 8.7,
+  "height": 9.74,
+  "faces": 3771,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B38_Shop_loft",
+  "frontage": 9.38,
+  "depth": 10.63,
+  "height": 16.54,
+  "faces": 7604,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B39_Shop_band",
+  "frontage": 6.79,
+  "depth": 8.43,
+  "height": 8.04,
+  "faces": 1830,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B40_Shop_band",
+  "frontage": 3.29,
+  "depth": 5.43,
+  "height": 4.64,
+  "faces": 1499,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B41_Shop_grid",
+  "frontage": 8.79,
+  "depth": 10.08,
+  "height": 11.44,
+  "faces": 3913,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B42_Shop_fins",
+  "frontage": 7.01,
+  "depth": 10.2,
+  "height": 14.84,
+  "faces": 5513,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B43_Shop_loft",
+  "frontage": 9.38,
+  "depth": 10.63,
+  "height": 16.54,
+  "faces": 7961,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B44_Shop_loft",
+  "frontage": 5.38,
+  "depth": 8.48,
+  "height": 4.64,
+  "faces": 1777,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B45_Shop_band",
+  "frontage": 4.79,
+  "depth": 10.58,
+  "height": 11.44,
+  "faces": 2329,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ },
+ {
+  "name": "B46_Shop_band",
+  "frontage": 6.79,
+  "depth": 10.58,
+  "height": 9.74,
+  "faces": 2108,
+  "glass": true,
+  "front": [
+   0,
+   1
+  ]
+ },
+ {
+  "name": "B47_Shop_loft",
+  "frontage": 7.88,
+  "depth": 8.97,
+  "height": 4.64,
+  "faces": 2097,
+  "glass": true,
+  "front": [
+   0,
+   -1
+  ]
+ }
+]

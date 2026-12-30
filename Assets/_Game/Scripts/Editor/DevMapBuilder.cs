@@ -33,7 +33,7 @@ namespace DeliveryDriver.EditorTools
         public const string ScenePath = Root + "/Scenes/DevMap.unity";
 
         /// <summary>Bump when the generated content changes; the editor then regenerates it once (DevMapAutoOpen).</summary>
-        public const int Version = 22;   // 22 = golden-hour sun, Global Volume (ACES, contrast, bloom), LightingRig. 21 =gear always on, kicker walls/roofs, map intro chunks, fog, sun bias. 20 =narrow Frostbite kickers (+6 chunks), bolder +$. 19 =obstacle archetype colours, sidewalks, next-house beacon, rocket = speed only. 18 =HUD backings, packages on a collectable route, no miss banner. 17 =AudioManager. 16 =map abilities on E (snowboard, rocket) + cars + kickers. 15 =per-map chunk pools + 8 map-specific chunks (30 total). 14 =no lilac porch bands on the road + "+$N" side feed. 13 =slower speed ramp (0.3 m/s per 100 m, cap at ~6 km). 12 =~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
+        public const int Version = 27;   // 27 = houses are the imported Tokyo shop buildings (Art/Buildings/TokyoBuildings.glb). 26 = house polish (shared meshes, recessed windows, foundations, eaves, street dressing), thinner fog, gear on E. 25 = 6 textured house styles (Houses.cs) + HouseVariant. 24 = more obstacles at the start (run intro chunks). 23 = Main Street PBR asphalt / sidewalk / curb strip, world-anchored ground UVs, force-field fix. 22 =golden-hour sun, Global Volume (ACES, contrast, bloom), LightingRig. 21 =gear always on, kicker walls/roofs, map intro chunks, fog, sun bias. 20 =narrow Frostbite kickers (+6 chunks), bolder +$. 19 =obstacle archetype colours, sidewalks, next-house beacon, rocket = speed only. 18 =HUD backings, packages on a collectable route, no miss banner. 17 =AudioManager. 16 =map abilities on E (snowboard, rocket) + cars + kickers. 15 =per-map chunk pools + 8 map-specific chunks (30 total). 14 =no lilac porch bands on the road + "+$N" side feed. 13 =slower speed ramp (0.3 m/s per 100 m, cap at ~6 km). 12 =~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
         public const string VersionFile = "ProjectSettings/DeliveryDriver_DevMapVersion.txt";
 
         public static bool IsUpToDate =>
@@ -71,6 +71,7 @@ namespace DeliveryDriver.EditorTools
         public static void Build()
         {
             mats.Clear();
+            buildings = null;
             foreach (var f in new[] { "Scenes", "Materials", "Prefabs/DevChunks", "Settings", "ScriptableObjects/Themes", "Art" })
                 EnsureFolder($"{Root}/{f}");
 
@@ -406,16 +407,27 @@ namespace DeliveryDriver.EditorTools
                 Road.Add(Box("Road", Geometry, new Vector3(0f, -0.5f, ChunkLength * 0.5f), new Vector3(RoadWidth, 1f, ChunkLength), "Road", groundLayer).GetComponent<Renderer>());
                 foreach (float x in new[] { -LaneWidth * 0.5f, LaneWidth * 0.5f })
                     Box("LaneLine", Geometry, new Vector3(x, 0.01f, ChunkLength * 0.5f), new Vector3(0.08f, 0.02f, ChunkLength - 1.5f), "LaneLine", 0, collider: false);
+                // The original curb box stays exactly as it was for collision (same size, layer, collider), but is
+                // now invisible: what you SEE is the curb strip + raised sidewalk below (visual only, no colliders).
                 foreach (float x in new[] { -RoadWidth * 0.5f + 0.3f, RoadWidth * 0.5f - 0.3f })
-                    Box("Curb", Geometry, new Vector3(x, 0.12f, ChunkLength * 0.5f), new Vector3(0.6f, 0.25f, ChunkLength), "Curb", groundLayer);
-                // Sidewalk: from the road edge to past the back of the houses (x 5.25..13), so no sky shows
-                // between the curb and the house foundations. Visual only (no collider: lanes, ground checks
-                // and houses are untouched). Top flush with the road; chunk-length, so chunks join seamlessly.
-                const float sidewalkOuter = 13f;
+                    Box("Curb", Geometry, new Vector3(x, 0.12f, ChunkLength * 0.5f), new Vector3(0.6f, 0.25f, ChunkLength), "Curb", groundLayer)
+                        .GetComponent<Renderer>().enabled = false;
+                // Sidewalk: from the road edge to past the back of the houses (x 5.25..13), so no sky shows between
+                // the curb and the house foundations. Raised CurbHeight above the road (real street depth under
+                // low-sun shadows), with a curb strip on its road edge. Chunk-length, so chunks join seamlessly.
+                const float sidewalkOuter = 13f, curbWidth = 0.3f;
                 float sw = sidewalkOuter - RoadWidth * 0.5f;
                 foreach (int side in new[] { -1, 1 })
-                    Box("Sidewalk", Geometry, new Vector3(side * (RoadWidth * 0.5f + sw * 0.5f), -0.5f, ChunkLength * 0.5f), new Vector3(sw, 1f, ChunkLength), "Sidewalk", 0, collider: false);
+                {
+                    Sidewalks.Add(Box("Sidewalk", Geometry, new Vector3(side * (RoadWidth * 0.5f + sw * 0.5f), CurbHeight - 0.5f, ChunkLength * 0.5f),
+                        new Vector3(sw, 1f, ChunkLength), "Sidewalk", 0, collider: false).GetComponent<Renderer>());
+                    Curbs.Add(Box("CurbStrip", Geometry, new Vector3(side * (RoadWidth * 0.5f - curbWidth * 0.5f), CurbHeight * 0.5f, ChunkLength * 0.5f),
+                        new Vector3(curbWidth, CurbHeight, ChunkLength), "Curb", 0, collider: false).GetComponent<Renderer>());
+                }
             }
+
+            public readonly List<Renderer> Sidewalks = new List<Renderer>();
+            public readonly List<Renderer> Curbs = new List<Renderer>();
 
             private Transform Child(string n)
             {
@@ -431,6 +443,9 @@ namespace DeliveryDriver.EditorTools
             {
                 if (AutoFill) AutoPackageSpots(this);
                 SetArray(Segment, "roadRenderers", Road.ToArray());
+                SetArray(Segment, "sidewalkRenderers", Sidewalks.ToArray());
+                SetArray(Segment, "curbRenderers", Curbs.ToArray());
+                Segment.RecordTopFaceUV(Road[0].GetComponent<MeshFilter>().sharedMesh);
                 SetArray(Segment, "packageSlots", PackageSlots.ToArray());
                 SetArray(Segment, "houseSlots", HouseSlots.ToArray());
                 SetArray(Segment, "mysterySlots", MysterySlots.ToArray());
@@ -542,56 +557,6 @@ namespace DeliveryDriver.EditorTools
             slot.gameObject.SetActive(false);
         }
 
-        /// <summary>
-        /// A full street: a house every 8 m on both sides (z 4, 12, 20, 28, 36), so the spacing carries
-        /// on seamlessly into the next chunk. All red; the DeliveryDirector turns its addresses purple.
-        /// </summary>
-        private static void Houses(Chunk c, bool dense = false)
-        {
-            // Dense (breather chunks): a porch every 4 m instead of 8, so drop points come thick and fast.
-            foreach (float z in dense ? new[] { 4f, 8f, 12f, 16f, 20f, 24f, 28f, 32f, 36f } : new[] { 4f, 12f, 20f, 28f, 36f })
-            {
-                House(c, -1, z);
-                House(c, 1, z);
-            }
-        }
-
-        /// <summary>
-        /// A House/Porch just outside the road edge (side -1 = left, +1 = right). Built red (wants
-        /// nothing), with its porch zone and lilac band off. When it becomes an address it turns
-        /// purple and the zone/band cover the whole road width, so any lane delivers.
-        /// </summary>
-        private static void House(Chunk c, int side, float z)
-        {
-            var root = new GameObject(side < 0 ? $"House_Left_{z:0}" : $"House_Right_{z:0}") { layer = pickupLayer }.transform;
-            root.SetParent(c.Slots, false);
-            root.localPosition = new Vector3(side * 8.6f, 0f, z);
-            root.localRotation = side < 0 ? Quaternion.identity : Quaternion.Euler(0f, 180f, 0f);   // Local +x faces the road.
-
-            var zone = root.gameObject.AddComponent<BoxCollider>();
-            zone.isTrigger = true;
-            zone.center = new Vector3(7.725f, 3.5f, 0f);  // From the porch across the WHOLE road: any lane delivers (even on platforms / mid-jump).
-            zone.size = new Vector3(12.25f, 7f, 8f);
-            zone.enabled = false;
-
-            var house = Prim(PrimitiveType.Cube, "House", root, new Vector3(0f, 1.25f, 0f), new Vector3(3f, 3.5f, 3.4f), "HouseRed");
-            var roofA = WedgeObject("Roof", root, new Vector3(-1.7f, 3f, 0f), Quaternion.Euler(0f, 90f, 0f), new Vector3(3.6f, 1.3f, 1.7f), "RoofRed");
-            var roofB = WedgeObject("Roof", root, new Vector3(1.7f, 3f, 0f), Quaternion.Euler(0f, -90f, 0f), new Vector3(3.6f, 1.3f, 1.7f), "RoofRed");
-            Prim(PrimitiveType.Cube, "Door", root, new Vector3(1.52f, 0.95f, 0f), new Vector3(0.06f, 1.6f, 1f), "Door");
-            var porch = Prim(PrimitiveType.Cube, "Porch", root, new Vector3(1.95f, 0.1f, 0f), new Vector3(0.9f, 0.2f, 1.8f), "PorchRed");
-            // (No lilac band across the road any more: the user asked for the ground markings to go.
-            //  The porch zone still covers every lane; the purple house is the only cue.)
-            var landing = new GameObject("LandingPoint").transform;
-            landing.SetParent(root, false);
-            landing.localPosition = new Vector3(1.95f, 0.45f, 0f);
-
-            var target = root.gameObject.AddComponent<DeliveryTarget>();
-            Set(target, "landingPoint", landing);
-            SetArray(target, "flashRenderers", new[] { house.GetComponent<Renderer>(), roofA.GetComponent<Renderer>(), roofB.GetComponent<Renderer>(), porch.GetComponent<Renderer>() });
-            SetArray(target, "targetMaterials", new[] { Mat("House"), Mat("Roof"), Mat("Roof"), Mat("Porch") });
-            SetArray(target, "plainMaterials", new[] { Mat("HouseRed"), Mat("RoofRed"), Mat("RoofRed"), Mat("PorchRed") });
-            c.HouseSlots.Add(root);
-        }
 
         /// <summary>
         /// A solid triangular wedge (ramp) on the road: height 0 at zLow, full height at zHigh.
@@ -826,6 +791,113 @@ namespace DeliveryDriver.EditorTools
         /// <summary>Sun shadow bias (URP units: shadow-map texels). Raise a little more if eave stripes remain.</summary>
         public const float SunDepthBias = 1.25f, SunNormalBias = 1.6f;
 
+        /// <summary>Raised curb / sidewalk height above the road (visual only).</summary>
+        private const float CurbHeight = 0.14f;
+
+        // ------------------------------------------------------------------ Main Street PBR ground
+        private const string MainStreetTex = Root + "/Art/Textures/MainStreet";
+        private const string MainStreetMat = Root + "/Art/Materials/MainStreet";
+
+        /// <summary>
+        /// Mat_Asphalt_MainStreet and Mat_Sidewalk_MainStreet (URP/Lit) from the Poly Haven maps in
+        /// Art/Textures/MainStreet: diffuse (sRGB), OpenGL normal (EXR), roughness (EXR). URP/Lit has no roughness
+        /// slot, so roughness becomes a Metallic/Smoothness map (alpha = 1 - roughness, metallic 0), and Smoothness
+        /// is scaled so the average lands on the target. Returns nulls (greybox stays) if the textures are missing.
+        /// </summary>
+        private static (Material asphalt, Material sidewalk, Material curb) MainStreetMaterials()
+        {
+            var asphalt = PbrMaterial("Mat_Asphalt_MainStreet", "asphalt_04", new Color(0.78f, 0.78f, 0.8f), 0.35f, normalStrength: 1f);
+            // The concrete's own colour is warm and fairly dark; tint it up and cooler so the sidewalk reads lighter than the asphalt.
+            var sidewalk = PbrMaterial("Mat_Sidewalk_MainStreet", "cracked_concrete_02", new Color(1.45f, 1.55f, 1.7f), 0.15f, normalStrength: 0.8f);
+            // The curb strip: the same concrete, a touch lighter so the edge catches the low sun.
+            Material curb = null;
+            if (sidewalk != null)
+            {
+                string path = $"{MainStreetMat}/Mat_Curb_MainStreet.mat";
+                curb = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (curb == null) { curb = new Material(sidewalk); AssetDatabase.CreateAsset(curb, path); }
+                curb.CopyPropertiesFromMaterial(sidewalk);
+                curb.SetColor("_BaseColor", new Color(1.7f, 1.78f, 1.9f));   // Lighter still: the edge catches the low sun.
+                EditorUtility.SetDirty(curb);
+            }
+            AssetDatabase.SaveAssets();
+            return (asphalt, sidewalk, curb);
+        }
+
+        private static Material PbrMaterial(string name, string tex, Color tint, float smoothness, float normalStrength, string texDir = MainStreetTex, string res = "2k", string matDir = MainStreetMat)
+        {
+            string diff = $"{texDir}/{tex}_diff_{res}.jpg", nor = $"{texDir}/{tex}_nor_gl_{res}.exr", rough = $"{texDir}/{tex}_rough_{res}.exr";
+            if (!File.Exists(diff) || !File.Exists(nor) || !File.Exists(rough))
+            {
+                Debug.LogWarning($"[DevMapBuilder] {name}: textures missing in {texDir} (keeping the greybox look).");
+                return null;
+            }
+            ImportTexture(diff, srgb: true, normal: false, readable: false);
+            ImportTexture(nor, srgb: false, normal: true, readable: false);
+            ImportTexture(rough, srgb: false, normal: false, readable: true);
+            var (ms, meanSmooth) = SmoothnessMap(rough, $"{texDir}/{tex}_metallicSmoothness.png");
+
+            Directory.CreateDirectory(matDir);
+            string path = $"{matDir}/{name}.mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null) { m = new Material(Shader.Find("Universal Render Pipeline/Lit")); AssetDatabase.CreateAsset(m, path); }
+            m.shader = Shader.Find("Universal Render Pipeline/Lit");
+            m.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(diff));
+            m.SetColor("_BaseColor", tint);
+            m.SetTexture("_BumpMap", AssetDatabase.LoadAssetAtPath<Texture2D>(nor));
+            m.SetFloat("_BumpScale", normalStrength);
+            m.EnableKeyword("_NORMALMAP");
+            m.SetTexture("_MetallicGlossMap", ms);
+            m.EnableKeyword("_METALLICSPECGLOSSMAP");
+            m.SetFloat("_Metallic", 0f);
+            m.SetFloat("_SmoothnessTextureChannel", 0f);   // Metallic map alpha.
+            m.SetFloat("_Smoothness", Mathf.Clamp01(smoothness / Mathf.Max(0.05f, meanSmooth)));   // Scales the map: average = target.
+            m.SetTextureScale("_BaseMap", Vector2.one);    // Tiling is world-anchored per renderer (TrackSegment.ApplySurfaces).
+            m.enableInstancing = true;
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        private static void ImportTexture(string path, bool srgb, bool normal, bool readable)
+        {
+            var ti = (TextureImporter)AssetImporter.GetAtPath(path);
+            if (ti == null) { AssetDatabase.ImportAsset(path); ti = (TextureImporter)AssetImporter.GetAtPath(path); }
+            if (ti == null) return;
+            ti.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            ti.sRGBTexture = srgb;
+            ti.isReadable = readable;
+            ti.wrapMode = TextureWrapMode.Repeat;
+            ti.mipmapEnabled = true;
+            ti.anisoLevel = 8;                    // The road is seen at a glancing angle.
+            ti.maxTextureSize = 2048;
+            ti.textureCompression = readable ? TextureImporterCompression.Uncompressed : TextureImporterCompression.CompressedHQ;   // Readable = we read its pixels (editor only).
+            ti.SaveAndReimport();
+        }
+
+        /// <summary>Roughness (EXR) -> RGBA PNG with metallic 0 and alpha = smoothness. Built once; returns it and its mean.</summary>
+        private static (Texture2D tex, float mean) SmoothnessMap(string roughPath, string outPath)
+        {
+            var rough = AssetDatabase.LoadAssetAtPath<Texture2D>(roughPath);
+            var px = rough.GetPixels();
+            double sum = 0;
+            foreach (var c in px) sum += 1f - Mathf.Clamp01(c.r);
+            float mean = (float)(sum / Mathf.Max(1, px.Length));
+            if (!File.Exists(outPath))
+            {
+                var outTex = new Texture2D(rough.width, rough.height, TextureFormat.RGBA32, false, true);
+                var o = new Color[px.Length];
+                for (int i = 0; i < px.Length; i++) o[i] = new Color(0f, 0f, 0f, 1f - Mathf.Clamp01(px[i].r));
+                outTex.SetPixels(o);
+                File.WriteAllBytes(outPath, outTex.EncodeToPNG());
+                Object.DestroyImmediate(outTex);
+                AssetDatabase.ImportAsset(outPath);
+            }
+            ImportTexture(outPath, srgb: false, normal: false, readable: false);
+            var ti = (TextureImporter)AssetImporter.GetAtPath(outPath);
+            if (ti != null && ti.alphaSource != TextureImporterAlphaSource.FromInput) { ti.alphaSource = TextureImporterAlphaSource.FromInput; ti.alphaIsTransparency = false; ti.SaveAndReimport(); }
+            return (AssetDatabase.LoadAssetAtPath<Texture2D>(outPath), mean);
+        }
+
         /// <summary>
         /// Settings/DM_GoldenHour.asset: ACES tonemapping, +12 contrast / +5 saturation, subtle bloom (threshold 1.1,
         /// intensity 0.25: only HDR-bright things like the beacon glow). Created with those values once; later builds
@@ -933,6 +1005,14 @@ namespace DeliveryDriver.EditorTools
                 list[i].fogVersion = 1;
                 EditorUtility.SetDirty(list[i]);
             }
+            // fogVersion 2: ~20% thinner, so the fog starts further back and midground houses stay crisp.
+            for (int i = 0; i < list.Length; i++)
+            {
+                if (list[i] == null || list[i].fogVersion >= 2) continue;
+                list[i].fogDensity *= 0.8f;
+                list[i].fogVersion = 2;
+                EditorUtility.SetDirty(list[i]);
+            }
             AssetDatabase.SaveAssets();
             return list;
         }
@@ -1006,6 +1086,18 @@ namespace DeliveryDriver.EditorTools
                 "Door" => new Color(0.2f, 0.12f, 0.3f),
                 "Porch" => new Color(0.78f, 0.68f, 0.9f),
                 "DropZone" => new Color(0.72f, 0.6f, 0.92f),    // lilac strip: the porch's delivery zone
+                // Houses (DevMapBuilder.Houses.cs): the walls / roofs / wood are textured PBR; these are the small solid bits.
+                "WindowGlass" => new Color(1f, 0.8f, 0.55f),    // soft warm lit glass
+                "WindowGlassTarget" => new Color(1f, 0.82f, 0.25f),  // brighter gold: this house is waiting for a package
+                "PorchLight" => new Color(1f, 0.86f, 0.62f),
+                "PorchTarget" => new Color(1f, 0.82f, 0.2f),    // gold porch pad: waiting for a package
+                "DoorTarget" => new Color(1f, 0.76f, 0.16f),
+                "Frame" => new Color(0.9f, 0.88f, 0.82f),       // off-white window frames
+                "Rail" => new Color(0.13f, 0.13f, 0.14f),       // black metal balcony rail
+                "Plants" => new Color(0.3f, 0.44f, 0.24f),
+                "Hedge" => new Color(0.2f, 0.32f, 0.17f),
+                "Foliage" => new Color(0.27f, 0.4f, 0.2f),
+                "Mailbox" => new Color(0.2f, 0.25f, 0.33f),     // muted navy
                 "GateA" => new Color(0.95f, 0.55f, 0.15f),      // choice gate: Main Street (orange)
                 "GateB" => new Color(0.55f, 0.88f, 1f),         // choice gate: Frostbite (ice cyan)
                 "GateC" => new Color(0.2f, 0.15f, 0.45f),       // choice gate: Zero-G (deep indigo)
@@ -1034,7 +1126,8 @@ namespace DeliveryDriver.EditorTools
             m.SetFloat("_Smoothness", 0.15f);
             m.enableInstancing = true;   // Shared by every pooled chunk.
             // Hazards glow a little so they read at speed and in Zero-G's dark sky; the beacon glows a lot.
-            float glow = name switch { "Low" => 0.35f, "High" => 0.35f, "Breakable" => 0.45f, "Oncoming" => 0.4f, "Car" => 0.4f, "KickerWall" => 0.45f, "Beacon" => 1.6f, _ => 0f };
+            float glow = name switch { "Low" => 0.35f, "High" => 0.35f, "Breakable" => 0.45f, "Oncoming" => 0.4f, "Car" => 0.4f, "KickerWall" => 0.45f, "Beacon" => 1.6f,
+                "WindowGlass" => 0.7f, "WindowGlassTarget" => 1.0f, "PorchLight" => 2.2f, "PorchTarget" => 0.9f, "DoorTarget" => 0.6f, _ => 0f };
             if (glow > 0f) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", c * glow); m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; }
             else { m.DisableKeyword("_EMISSION"); m.SetColor("_EmissionColor", Color.black); }
             EditorUtility.SetDirty(m);

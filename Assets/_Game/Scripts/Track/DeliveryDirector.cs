@@ -232,6 +232,7 @@ namespace DeliveryDriver.Track
             var result = new List<Transform>();
             float lw = player.LaneWidth, minZ = player.transform.position.z + minLeadDistance;
             cands.Clear();
+            FlightZones();
             foreach (var s in seg.PackageSlots)
             {
                 if (s == null || s.gameObject.activeSelf) continue;
@@ -239,6 +240,7 @@ namespace DeliveryDriver.Track
                 if (pkg == null) continue;
                 Vector3 p = pkg.transform.position;   // The slot itself sits at the chunk origin; the package is offset inside it.
                 if (p.z < minZ) continue;
+                if (p.y < 1.8f && InFlight(p)) continue;   // A kicker just threw you over this one.
                 cands.Add(new Node { slot = pkg.transform, lane = Mathf.Clamp(Mathf.RoundToInt(p.x / lw), -1, 1), z = p.z, y = p.y });
             }
             if (cands.Count == 0) return result;
@@ -286,6 +288,32 @@ namespace DeliveryDriver.Track
                 if (!result.Contains(slot)) result.Add(slot);
             }
             return result;
+        }
+
+        // Kicker flights on maps where kickers launch you: (min x, max x, lip z, landing z) of every kicker on the track.
+        private readonly List<Vector4> flights = new List<Vector4>();
+        private MapAbilities gear;
+
+        private void FlightZones()
+        {
+            flights.Clear();
+            if (gear == null) gear = player.GetComponent<MapAbilities>();
+            if (gear == null || !gear.MapLaunches) return;
+            float speed = Mathf.Max(spawner.PlanningSpeed, player.BaseSpeed);
+            foreach (var s in spawner.ActiveSegments)
+                foreach (var k in s.GetComponentsInChildren<SnowboardRamp>())
+                {
+                    float h = k.LaunchHeight > 0f ? k.LaunchHeight : 5f;
+                    float lip = k.LipZ;
+                    flights.Add(new Vector4(k.MinX, k.MaxX, lip, lip + speed * (0.9f + 0.18f * h)));   // Generous flight time.
+                }
+        }
+
+        private bool InFlight(Vector3 p)
+        {
+            foreach (var f in flights)
+                if (p.x >= f.x && p.x <= f.y && p.z > f.z && p.z < f.w) return true;
+            return false;
         }
 
         /// <summary>

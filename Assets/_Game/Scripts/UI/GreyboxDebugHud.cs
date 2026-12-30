@@ -89,8 +89,11 @@ namespace DeliveryDriver.UI
         {
             if (abilities == null) abilities = p.GetComponent<DeliveryDriver.Player.MapAbilities>();
             if (abilities == null) return "punch";
-            if (abilities.OnSnowboard) return "-  (snowboard on: ride the kickers)";
-            if (abilities.RocketOn) return "-  (rocket on: ride the pads)";
+            // The controls line reads "E <this>": what pressing E does right now.
+            if (abilities.OnSnowboard) return "snowboard off  (on now: ride the kickers)";
+            if (abilities.RocketOn) return "rocket off  (on now: ride the pads)";
+            if (abilities.AbilityName == "Snowboard") return "snowboard on  (needed for kicker walls)";
+            if (abilities.AbilityName == "Rocket") return "rocket on  (needed for force fields)";
             return abilities.AbilityName == "Punch" ? "punch" : "-";
         }
 

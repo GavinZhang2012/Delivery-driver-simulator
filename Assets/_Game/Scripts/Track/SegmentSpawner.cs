@@ -74,7 +74,7 @@ namespace DeliveryDriver.Track
         private TrackSegment lastPrefab;
         private float nextStartZ;
         private MovementModifiers mods = MovementModifiers.Identity;
-        private MaterialPropertyBlock roadTint;
+        private SurfaceSet surfaces = new SurfaceSet();
         private TrackSegment debugForced;
         private bool debugCycle;
         private int debugCycleIndex;
@@ -103,6 +103,24 @@ namespace DeliveryDriver.Track
         /// <summary>Chunks the random picker uses from now on (the map's pool). Null/empty = every chunk prefab.</summary>
         public void SetChunkPool(TrackSegment[] pool) => activePool = pool != null && pool.Length > 0 ? pool : null;
         public IReadOnlyList<TrackSegment> ActivePool => activePool ?? segmentPrefabs;
+
+        private DeliveryDriver.Player.MapAbilities gear;
+
+        /// <summary>
+        /// Forward speed to space rows for: the current speed, scaled up to where the map's gear (snowboard / rocket)
+        /// is heading, so a track laid the moment a map starts isn't spaced for the speed before the gear eased in.
+        /// </summary>
+        public float PlanningSpeed
+        {
+            get
+            {
+                if (player == null) return 0f;
+                if (gear == null) gear = player.GetComponent<DeliveryDriver.Player.MapAbilities>();
+                float speed = player.ForwardSpeed;
+                if (gear != null) speed *= Mathf.Max(1f, gear.TargetSpeedMultiplier / Mathf.Max(0.01f, player.AbilitySpeedMultiplier));
+                return speed;
+            }
+        }
 
         private TrackSegment[] introChunks;
         private readonly Queue<TrackSegment> introQueue = new Queue<TrackSegment>();
@@ -257,16 +275,18 @@ namespace DeliveryDriver.Track
         }
 
         /// <summary>New map rules + road colour for every chunk on the track and every future one.</summary>
-        public void SetTheme(MovementModifiers modifiers, Color roadColor)
+        public void SetTheme(MovementModifiers modifiers, Color roadColor) => SetTheme(modifiers, new SurfaceSet { roadTint = roadColor });
+
+        /// <summary>New map rules + ground materials (road / sidewalk / curb) for every chunk on the track and every future one.</summary>
+        public void SetTheme(MovementModifiers modifiers, SurfaceSet ground)
         {
             mods = modifiers ?? MovementModifiers.Identity;
-            roadTint ??= new MaterialPropertyBlock();
-            roadTint.SetColor("_BaseColor", roadColor);
+            surfaces = ground ?? new SurfaceSet();
             float pz = player.transform.position.z;
             foreach (var s in active)
             {
                 s.ApplyGating(mods, pz, popInSafeDistance);
-                s.Tint(roadTint);
+                s.ApplySurfaces(surfaces);
             }
         }
 
@@ -358,8 +378,9 @@ namespace DeliveryDriver.Track
 
             seg.transform.position = new Vector3(0f, 0f, nextStartZ);   // Snap the entrance to the previous exit.
             seg.gameObject.SetActive(true);
-            seg.OnSpawned(mods, roadTint);
+            seg.OnSpawned(mods);
             SpaceRows(seg);
+            seg.ApplySurfaces(surfaces);   // After the stretch: texture tiling follows the final size.
             active.Add(seg);
             nextStartZ += seg.Length;
             lastPrefab = prefab;
@@ -389,7 +410,7 @@ namespace DeliveryDriver.Track
                 return;
             }
 
-            float speed = player != null ? player.ForwardSpeed : 0f;
+            float speed = PlanningSpeed;
             float shift = 0f;                       // Metres inserted so far in this chunk.
             ObstacleRow prev = lastRowSegment != null && lastRowSegment.gameObject.activeInHierarchy ? lastRow : null;
             float prevBack = prev != null ? lastRowSegment.RowBackZ(prev) - seg.StartZ : float.NegativeInfinity;   // Chunk-local.
@@ -461,6 +482,7 @@ namespace DeliveryDriver.Track
         {
             Vector3 shift = new Vector3(0f, 0f, -amount);
             foreach (var s in active) s.transform.position += shift;
+            foreach (var s in active) s.ApplySurfaces(surfaces);   // Re-anchor texture tiling to the new world coordinates.
             nextStartZ -= amount;
             player.Teleport(player.transform.position + shift);
             if (viewCamera != null) viewCamera.position += shift;   // ChaseCamera re-locks next LateUpdate anyway.

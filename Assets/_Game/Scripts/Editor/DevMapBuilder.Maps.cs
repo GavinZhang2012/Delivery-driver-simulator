@@ -112,7 +112,7 @@ namespace DeliveryDriver.EditorTools
             c = new Chunk("Hard_Asteroids", SegmentDifficulty.Hard);
             Block(c, 0, 7f);                                    // [. X .]
             Block(c, -1, 16f); Block(c, 1, 16f);                // [X . X]
-            Block(c, -1, 25f); Block(c, 0, 25f);                // [X X .]
+            Block(c, -1, 24f); Block(c, 0, 24f);                // [X X .]
             Block(c, 0, 33f); Low(c, -1, 33f);                  // [J X .]
             Mystery(c, 0, 0f, 20f);
             Houses(c);
@@ -218,9 +218,9 @@ namespace DeliveryDriver.EditorTools
 
         private static readonly string[][] MapIntros =
         {
-            new[] { "Intro_MainStreet" },
-            new[] { "Intro_Frostbite", "Intro_Frostbite2" },
-            new[] { "Intro_ZeroG", "Intro_ZeroG2" },
+            new[] { "Intro_MainStreet", "Intro_MainStreetRun" },
+            new[] { "Intro_Frostbite", "Intro_FrostbiteRun", "Intro_Frostbite2" },
+            new[] { "Intro_ZeroG", "Intro_ZeroGRun", "Intro_ZeroG2" },
         };
 
         // ---- Kicker-built levels -----------------------------------------------------------------
@@ -246,7 +246,7 @@ namespace DeliveryDriver.EditorTools
             var wall = Box("KickerWall", c.Obstacles, new Vector3(0f, h * 0.5f, wallZ + 0.3f), new Vector3(LaneWidth * 3f + 0.6f, h, 0.6f), "KickerWall", obstacleLayer);
             var ko = wall.AddComponent<KickerObstacle>();
             Reason(ko, zeroG ? "Forgot that rockets work better off a ramp" : "Tried to snowboard through a wall of ice");
-            Set(ko, "needs", (int)needs);
+            SetMask(ko, "needs", (int)needs);   // Flags enum: by VALUE (Set() would use the list position).
             int pl = packageLane != 99 ? packageLane : fromLane == toLane ? fromLane : 0;
             PackageRow(c, pl, 0f, kickerStart - 2.5f);               // Line up...
             PackageRow(c, pl, 4.7f, lip + 6f);                        // ...catch the rising one...
@@ -266,7 +266,7 @@ namespace DeliveryDriver.EditorTools
             var roof = Box("KickerRoof", c.Obstacles, new Vector3(LX(lane), 1.1f, (z0 + z1) * 0.5f), new Vector3(ObstacleWidth, 2.2f, z1 - z0), "KickerWall", obstacleLayer);
             var ko = roof.AddComponent<KickerObstacle>();
             Reason(ko, "Missed the jump onto the ice-cream truck");
-            Set(ko, "needs", (int)Core.ThemeAbility.Snowboard);
+            SetMask(ko, "needs", (int)Core.ThemeAbility.Snowboard);
             Set(ko, "roof", true);
             PackageRow(c, lane, 0f, kickerStart - 2.5f);
             PackageRow(c, lane, 2.2f, z0 + 9f, z0 + 13f, z0 + 17f);   // Ride the roof.
@@ -278,11 +278,38 @@ namespace DeliveryDriver.EditorTools
 
             // ================= Intros: each map opens with its signature move straight away.
             var c = new Chunk("Intro_MainStreet", SegmentDifficulty.Easy);
+            Block(c, -1, 6f); Block(c, 1, 6f);                  // [X . X] straight away
             PackageRow(c, 0, 0f, 5f, 8f);
             Low(c, -1, 12f); Low(c, 1, 12f);                    // [J . J]
             PunchWall(c, 22f);                                  // E: punch (hidden on other maps)
             PackageRow(c, 0, 0f, 27f, 30f);
             Car(c, -1, 33.5f, 8f);                              // A car rolls at you down the left lane.
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            // Run chunks: a dense mix of jump / slide / dodge rows right after each map's signature move.
+            c = new Chunk("Intro_MainStreetRun", SegmentDifficulty.Easy);
+            // Each row's way through is in the same lane as the last one or next to it (never a two-lane
+            // dash straight after a jump or slide); the spawner spaces rows further apart as speed rises.
+            Low(c, -1, 7f); High(c, 0, 7f);                     // [J S .]
+            Block(c, -1, 17f); Low(c, 1, 17f);                  // [X . J]
+            High(c, -1, 26f); High(c, 0, 26f); High(c, 1, 26f); // [S S S] everyone slides
+            Low(c, 0, 34f); Block(c, 1, 34f);                   // [. J X]
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            c = new Chunk("Intro_FrostbiteRun", SegmentDifficulty.Easy);
+            Low(c, -1, 7f); Low(c, 1, 7f);                      // [J . J]
+            Block(c, -1, 17f); High(c, 1, 17f);                 // [X . S]
+            Low(c, -1, 26f); Low(c, 0, 26f); Low(c, 1, 26f);    // [J J J]
+            High(c, 0, 34f); Block(c, 1, 34f);                  // [. S X]
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            c = new Chunk("Intro_ZeroGRun", SegmentDifficulty.Easy);
+            High(c, -1, 7f); Block(c, 1, 7f);                   // [S . X]
+            Block(c, -1, 18f); Low(c, 1, 18f);                  // [X . J]
+            High(c, -1, 30f); High(c, 0, 30f); High(c, 1, 30f); // [S S S] (no floaty hops back to back)
             Houses(c, dense: true);
             list.Add(c.Save());
 
@@ -306,7 +333,9 @@ namespace DeliveryDriver.EditorTools
             Low(c, -1, 8f); Low(c, 0, 8f); Low(c, 1, 8f);       // [J J J] floaty hop...
             PackageRow(c, 0, 2.6f, 8f);                         // ...with a package at the top of it
             Wedge(c, "LaunchPad", 18f, 24f, 1.2f, LX(1), ObstacleWidth, "Ramp");
+            Block(c, -1, 20f);                                  // Pad or middle.
             PackageRow(c, 1, 2.4f, 28f, 32f);
+            High(c, -1, 33f); Block(c, 0, 33f);                 // [S X .]
             Houses(c, dense: true);
             list.Add(c.Save());
 
@@ -325,7 +354,7 @@ namespace DeliveryDriver.EditorTools
             // (No obstacles BEFORE a kicker wall: row spacing would insert road between the kicker and its wall.)
             c = new Chunk("Hard_IceWallMiddle", SegmentDifficulty.Hard);
             KickerWall(c, 4f, 0, 0, Board);                     // Middle only, then a mixed row after landing.
-            Low(c, -1, 36f); High(c, 1, 36f);                   // [J . S] (spacing pushes it past the landing)
+            Low(c, -1, 34f); High(c, 1, 34f);                   // [J . S] (spacing pushes it past the landing)
             Houses(c);
             list.Add(c.Save());
 
@@ -354,7 +383,7 @@ namespace DeliveryDriver.EditorTools
 
             c = new Chunk("Hard_ForceFieldMiddle", SegmentDifficulty.Hard);
             KickerWall(c, 4f, 0, 0, Rocket);                    // Middle pad only...
-            Block(c, -1, 35f); Block(c, 1, 35f);                // ...then [X . X] after landing (spacing pushes it clear).
+            Block(c, -1, 32f); Block(c, 1, 32f);                // ...then [X . X] after landing (spacing pushes it clear).
             Houses(c);
             list.Add(c.Save());
         }
@@ -417,6 +446,14 @@ namespace DeliveryDriver.EditorTools
                     if (seg != null) intro.Add(seg); else Debug.LogWarning($"[DevMapBuilder] Map intro {themes[i].name}: no chunk '{name}'.");
                 }
                 SetArray(themes[i], "introChunks", intro.ToArray());
+                if (i == 0)
+                {
+                    // Main Street gets the PBR asphalt + concrete (Art/Materials/MainStreet); other maps stay greybox.
+                    var (asphalt, sidewalk, curb) = MainStreetMaterials();
+                    if (asphalt != null) themes[i].roadMaterial = asphalt;
+                    if (sidewalk != null) themes[i].sidewalkMaterial = sidewalk;
+                    if (curb != null) themes[i].curbMaterial = curb;
+                }
                 themes[i].movement.abilities = MapAbility[i];   // Punch (E) / Snowboard (always on) / Rocket (always on).
                 if (i == 1) themes[i].mechanicDescription = "You're on a snowboard the whole way: slippery steering, and the white kickers launch you over ice walls and onto truck roofs.";
                 if (i == 2)

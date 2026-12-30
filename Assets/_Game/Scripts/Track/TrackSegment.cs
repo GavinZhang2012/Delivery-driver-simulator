@@ -37,9 +37,13 @@ namespace DeliveryDriver.Track
         [Tooltip("Possible Priority Mystery Parcel (?) positions. Hidden until the MysteryParcelDirector picks one.")]
         [SerializeField] private Transform[] mysterySlots = new Transform[0];
 
-        [Header("Theme Tint")]
-        [Tooltip("Road surfaces recoloured per map.")]
+        [Header("Ground surfaces (re-materialed per map: TrackTheme > Ground Materials)")]
+        [Tooltip("Road surfaces: the map's road material, or greybox tinted per map.")]
         [SerializeField] private Renderer[] roadRenderers = new Renderer[0];
+        [Tooltip("Sidewalk slabs (visual only).")]
+        [SerializeField] private Renderer[] sidewalkRenderers = new Renderer[0];
+        [Tooltip("Raised curb strips between road and sidewalk (visual only).")]
+        [SerializeField] private Renderer[] curbRenderers = new Renderer[0];
 
         /// <summary>Authored length (the prefab's).</summary>
         public float ChunkLength => chunkLength;
@@ -108,7 +112,7 @@ namespace DeliveryDriver.Track
         }
 
         /// <summary>Called by the spawner every time this chunk is placed on the track.</summary>
-        public void OnSpawned(MovementModifiers mods, MaterialPropertyBlock roadTint)
+        public void OnSpawned(MovementModifiers mods)
         {
             Cache();
             foreach (var b in barriers) b.ResetBarrier();
@@ -120,7 +124,7 @@ namespace DeliveryDriver.Track
                 if (o is MovingHazard mh) mh.ResetHazard();   // Back to its parked spot (ApplyStretch restores the position).
             }
             ApplyGating(mods, float.NegativeInfinity, 0f);
-            Tint(roadTint);
+            // (Ground surfaces: the spawner calls ApplySurfaces once the chunk is placed AND stretched.)
             foreach (var p in pickups) p.ResetPickup();
             foreach (var h in houses) h.ResetTarget();
             foreach (var m in parcels) m.ResetParcel();
@@ -400,10 +404,101 @@ namespace DeliveryDriver.Track
             }
         }
 
-        public void Tint(MaterialPropertyBlock block)
+        // ---------------------------------------------------------------- ground surfaces
+        private Material[] roadDefault, sidewalkDefault, curbDefault;
+        private static MaterialPropertyBlock surfaceBlock;
+        private static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
+        private static readonly int BaseMapStId = Shader.PropertyToID("_BaseMap_ST");
+
+        /// <summary>
+        /// Puts the map's ground materials on (or back to greybox) and sets texture tiling per renderer from its
+        /// WORLD position and size: one texture tile = `tile` metres, anchored to world X/Z. So a stretched chunk
+        /// never stretches its texture, and the next chunk carries straight on across the seam. Call after the
+        /// chunk is placed and stretched (and again after a floating-origin shift).
+        /// </summary>
+        public void ApplySurfaces(SurfaceSet s)
         {
-            if (block == null) return;
-            foreach (var r in roadRenderers) if (r != null) r.SetPropertyBlock(block);
+            if (s == null) return;
+            surfaceBlock ??= new MaterialPropertyBlock();
+            Apply(roadRenderers, ref roadDefault, s.road, s.roadTile, s.roadTint, true);
+            Apply(sidewalkRenderers, ref sidewalkDefault, s.sidewalk, s.sidewalkTile, default, false);
+            Apply(curbRenderers, ref curbDefault, s.curb, s.curbTile, default, false);
+        }
+
+        private void Apply(Renderer[] rs, ref Material[] defaults, Material themed, float tile, Color tint, bool tintGreybox)
+        {
+            if (defaults == null)
+            {
+                defaults = new Material[rs.Length];
+                for (int i = 0; i < rs.Length; i++) defaults[i] = rs[i] != null ? rs[i].sharedMaterial : null;
+            }
+            for (int i = 0; i < rs.Length; i++)
+            {
+                var r = rs[i];
+                if (r == null) continue;
+                Material want = themed != null ? themed : defaults[i];
+                if (r.sharedMaterial != want) r.sharedMaterial = want;
+                if (themed == null)
+                {
+                    if (tintGreybox) { surfaceBlock.Clear(); surfaceBlock.SetColor(BaseColorId, tint); r.SetPropertyBlock(surfaceBlock); }
+                    else if (r.HasPropertyBlock()) r.SetPropertyBlock(null);
+                    continue;
+                }
+                surfaceBlock.Clear();
+                surfaceBlock.SetVector(BaseMapStId, WorldTiling(r, Mathf.Max(0.1f, tile)));
+                r.SetPropertyBlock(surfaceBlock);
+            }
+        }
+
+        // Unity's cube top face: uv = (au*x + bu*z + cu, av*x + bv*z + cv) in local units (-0.5..0.5). Read once from the mesh.
+        private static bool uvMapped;
+        private static float au, bu, cu, av, bv, cv;
+
+        [SerializeField, HideInInspector] private float[] topFaceUV;   // au, bu, cu, av, bv, cv (written by the builder: meshes aren't readable in builds)
+
+        /// <summary>Editor/builder: record how the ground boxes' mesh maps UVs on its top face.</summary>
+        public void RecordTopFaceUV(Mesh m)
+        {
+            uvMapped = false;
+            MapTopFaceUVs(m);
+            topFaceUV = new[] { au, bu, cu, av, bv, cv };
+            uvMapped = false;   // Re-read from the serialized values at play time.
+        }
+
+        private Vector4 WorldTiling(Renderer r, float tile)
+        {
+            if (!uvMapped)
+            {
+                if (topFaceUV != null && topFaceUV.Length == 6) { au = topFaceUV[0]; bu = topFaceUV[1]; cu = topFaceUV[2]; av = topFaceUV[3]; bv = topFaceUV[4]; cv = topFaceUV[5]; uvMapped = true; }
+                else if (r.TryGetComponent(out MeshFilter mf) && mf.sharedMesh != null && mf.sharedMesh.isReadable) MapTopFaceUVs(mf.sharedMesh);
+                else { au = 1; bu = 0; cu = 0.5f; av = 0; bv = 1; cv = 0.5f; uvMapped = true; }
+            }
+            Bounds b = r.bounds;   // Axis-aligned boxes: world size + centre.
+            // u depends on x (au) or z (bu); tiling = size / tile, offset makes it line up with world coordinates.
+            float su = Mathf.Abs(au) > Mathf.Abs(bu) ? b.size.x : b.size.z, cu0 = Mathf.Abs(au) > Mathf.Abs(bu) ? b.center.x : b.center.z, ku = Mathf.Abs(au) > Mathf.Abs(bu) ? Mathf.Sign(au) : Mathf.Sign(bu);
+            float sv = Mathf.Abs(av) > Mathf.Abs(bv) ? b.size.x : b.size.z, cv0 = Mathf.Abs(av) > Mathf.Abs(bv) ? b.center.x : b.center.z, kv = Mathf.Abs(av) > Mathf.Abs(bv) ? Mathf.Sign(av) : Mathf.Sign(bv);
+            float tu = su / tile, tv = sv / tile;
+            float ou = ku * cu0 / tile - cu * tu, ov = kv * cv0 / tile - cv * tv;
+            return new Vector4(tu, tv, ou - Mathf.Floor(ou), ov - Mathf.Floor(ov));
+        }
+
+        private static void MapTopFaceUVs(Mesh m)
+        {
+            var verts = m.vertices; var norms = m.normals; var uvs = m.uv;
+            float sumU = 0, sumV = 0, uxp = 0, uxn = 0, uzp = 0, uzn = 0, vxp = 0, vxn = 0, vzp = 0, vzn = 0;
+            int n = 0, nxp = 0, nxn = 0, nzp = 0, nzn = 0;
+            for (int i = 0; i < verts.Length && i < norms.Length && i < uvs.Length; i++)
+            {
+                if (norms[i].y < 0.9f) continue;
+                var p = verts[i]; var uv = uvs[i];
+                n++; sumU += uv.x; sumV += uv.y;
+                if (p.x > 0) { uxp += uv.x; vxp += uv.y; nxp++; } else { uxn += uv.x; vxn += uv.y; nxn++; }
+                if (p.z > 0) { uzp += uv.x; vzp += uv.y; nzp++; } else { uzn += uv.x; vzn += uv.y; nzn++; }
+            }
+            if (n == 0 || nxp == 0 || nxn == 0 || nzp == 0 || nzn == 0) { au = 1; bu = 0; cu = 0.5f; av = 0; bv = 1; cv = 0.5f; uvMapped = true; return; }
+            au = uxp / nxp - uxn / nxn; bu = uzp / nzp - uzn / nzn; cu = sumU / n;
+            av = vxp / nxp - vxn / nxn; bv = vzp / nzp - vzn / nzn; cv = sumV / n;
+            uvMapped = true;
         }
 
         // =====================================================================

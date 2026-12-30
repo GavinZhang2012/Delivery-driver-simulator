@@ -110,6 +110,7 @@ namespace DeliveryDriver.Dev
             yield return null;
             yield return HudTest();
             ColourTest();
+            yield return GroundTest();
             yield return BeaconTest();
             yield return ChoiceTunnelTest();
             yield return SpeedLockTest();
@@ -190,6 +191,63 @@ namespace DeliveryDriver.Dev
             spawner.Rebuild();
             yield return new WaitForSeconds(0.5f);
         }
+
+        /// <summary>
+        /// Main Street PBR ground: which materials the road / sidewalk / curb use, and whether the texture lines up
+        /// across chunk seams (texture coordinate at the end of one road = at the start of the next, mod 1).
+        /// </summary>
+        private IEnumerator GroundTest()
+        {
+            if (player.IsCrashed) { player.Respawn(new Vector3(0f, 0.05f, player.transform.position.z + 2f), 0); player.BeginRun(); }
+            run.ApplyTheme(0);
+            spawner.DebugForce(null);
+            spawner.Rebuild();
+            yield return new WaitForSeconds(1.2f);
+            var segs = new List<TrackSegment>(spawner.ActiveSegments);
+            string mats = "-";
+            float worst = 0f;
+            int seams = 0;
+            var mpb = new MaterialPropertyBlock();
+            for (int i = 0; i + 1 < segs.Count; i++)
+            {
+                var a = Road(segs[i]); var b = Road(segs[i + 1]);
+                if (a == null || b == null) continue;
+                if (i == 0) mats = $"road {a.sharedMaterial.name}, sidewalk {Named(segs[i], "Sidewalk")}, curb {Named(segs[i], "CurbStrip")}";
+                // Texture coordinate along Z at the seam, from each side: uv = st.offset + st.tiling * t (t = 0..1 along the face).
+                float ea = SeamCoord(a, mpb, end: true), sb = SeamCoord(b, mpb, end: false);
+                float ra = SeamCoordReversed(a, mpb, end: true), rb = SeamCoordReversed(b, mpb, end: false);
+                float d = Mathf.Min(Mathf.Abs(Mathf.Repeat(ea - sb + 0.5f, 1f) - 0.5f), Mathf.Abs(Mathf.Repeat(ra - rb + 0.5f, 1f) - 0.5f));
+                worst = Mathf.Max(worst, d); seams++;
+            }
+            Log($"ground Main Street: {mats}; texture mismatch across {seams} chunk seams: worst {worst:0.0000} tile (expect ~0)");
+            Shot("ground_mainstreet");
+        }
+
+        private static Renderer Road(TrackSegment s)
+        {
+            foreach (var r in s.GetComponentsInChildren<Renderer>()) if (r.name == "Road") return r;
+            return null;
+        }
+
+        private static string Named(TrackSegment s, string n)
+        {
+            foreach (var r in s.GetComponentsInChildren<Renderer>()) if (r.name == n) return r.sharedMaterial != null ? r.sharedMaterial.name : "null";
+            return "-";
+        }
+
+        /// <summary>World-anchored texture coordinate (in tiles) at the road's near / far edge, read back from its _BaseMap_ST.</summary>
+        private static float SeamCoord(Renderer r, MaterialPropertyBlock mpb, bool end)
+        {
+            r.GetPropertyBlock(mpb);
+            Vector4 st = mpb.GetVector("_BaseMap_ST");
+            // Whichever of u / v runs along Z has tiling = length / tile; the other = width / tile. Road is longer than wide.
+            bool vAlongZ = st.y >= st.x;
+            float tiling = vAlongZ ? st.y : st.x, offset = vAlongZ ? st.w : st.z;
+            // UV may run with +Z or -Z: far edge of A = offset + tiling (or offset), near edge of B = offset (or offset + tiling).
+            return end ? offset + tiling : offset;
+        }
+
+        private static float SeamCoordReversed(Renderer r, MaterialPropertyBlock mpb, bool end) => SeamCoord(r, mpb, !end);
 
         /// <summary>Obstacle archetype colours: which shared material each kind uses across every chunk prefab.</summary>
         private void ColourTest()
@@ -318,6 +376,7 @@ namespace DeliveryDriver.Dev
                     {
                         director.CollectableRoute = route;
                         run.ApplyTheme(m);
+                        player.GetComponent<MapAbilities>()?.SetGear(true);   // E: ride the kickers (packages hang on the arcs).
                         player.SpeedLock = speed;
                         spawner.DebugForce(null);
                         spawner.Rebuild();
@@ -388,7 +447,7 @@ namespace DeliveryDriver.Dev
                 if (!shot && car.IsDriving && car.transform.position.z - player.transform.position.z < 20f) { Shot("ability_car"); shot = true; }
                 yield return null;
             }
-            Log($"cars: gear on Main Street: snowboard {ab.OnSnowboard} rocket {ab.RocketOn} (expect False False); car found {car != null}, drove {(car != null ? carZ0 - car.transform.localPosition.z : 0f):0.0} m toward you, dodged without crashing {!player.IsCrashed}");
+            Log($"cars: gear on Main Street: snowboard {ab.OnSnowboard} rocket {ab.RocketOn} (expect False False); car found {car != null}, drove {(car != null ? carZ0 - car.transform.localPosition.z : 0f):0.0} m toward you, dodged without crashing {!player.IsCrashed}{(player.IsCrashed ? $" (crash: '{run.CrashReason}', {Time.time - t0:0.00} s in, lane {player.CurrentLane}, car {(car != null ? car.transform.position.z - player.transform.position.z : 0f):0.0} m ahead)" : "")}");
             if (player.IsCrashed) yield break;
             while (player.CurrentLane != 0) { player.RequestLaneChange(-player.CurrentLane); yield return null; }
 
@@ -399,12 +458,17 @@ namespace DeliveryDriver.Dev
             yield return null;
             yield return null;
             float base0 = player.BaseSpeed;
-            Log($"gear: Frostbite snowboard on by itself {ab.OnSnowboard}");
+            bool offAtStart = !ab.OnSnowboard;
+            ab.SetGear(true);   // What E does.
+            yield return null;
+            Log($"gear: Frostbite snowboard off until E {offAtStart}, on after E {ab.OnSnowboard}");
             float maxRise = 0f, groundY = player.LastGroundY, maxMult = 1f;
             int launches0 = ab.RampLaunches;
             shot = false;
-            for (float t = 0f; t < 4f && !player.IsCrashed; t += Time.deltaTime)
+            bool landedAfterLaunch = false;
+            for (float t = 0f; t < 4f && !player.IsCrashed && !landedAfterLaunch; t += Time.deltaTime)   // Stop once we've landed (row spacing moved the hurdles past the landing).
             {
+                if (ab.RampLaunches > launches0 && player.IsGrounded && maxRise > 1f) landedAfterLaunch = true;
                 maxRise = Mathf.Max(maxRise, player.transform.position.y - groundY);
                 maxMult = Mathf.Max(maxMult, player.ForwardSpeed / Mathf.Max(0.1f, player.BaseSpeed));
                 if (!shot && ab.RampLaunches > launches0 && t > 0.2f && player.transform.position.y - groundY > 3f) { Shot("ability_snowboard"); shot = true; }
@@ -468,6 +532,9 @@ namespace DeliveryDriver.Dev
             spawner.DebugForce(Chunk("Easy_OpenRoad"));
             spawner.Rebuild();
             yield return null;
+            ab.SetGear(true);   // E: rocket on.
+            yield return new WaitUntil(() => player.IsGrounded || player.IsCrashed);   // Not still in the air from the last test.
+            yield return new WaitForSeconds(0.3f);
             float groundY0 = player.LastGroundY, maxRiseR = 0f, peakMult = 1f, travelled = 0f, lastZ = player.transform.position.z;
             shot = false;
             while (travelled < 200f && !player.IsCrashed)
@@ -506,22 +573,29 @@ namespace DeliveryDriver.Dev
             var t = run.Themes[theme];
             if (t.maxForwardSpeed > 0f) player.SpeedLock = Mathf.Min(lockWas, t.maxForwardSpeed);   // Zero-G tops out at 24 (x1.5 rocket = 36).
             run.ApplyTheme(theme);
+            ab.SetGear(true);   // E: snowboard / rocket on.
             spawner.DebugForce(Chunk(chunk));
             spawner.Rebuild();
             yield return null;
             KickerObstacle target = null;
             foreach (var seg in spawner.ActiveSegments)
                 foreach (var k in seg.GetComponentsInChildren<KickerObstacle>())
-                    if (k.transform.position.z > player.transform.position.z + 10f && (target == null || k.transform.position.z < target.transform.position.z)) target = k;
+                    if (k.transform.position.z > player.transform.position.z + 70f && (target == null || k.transform.position.z < target.transform.position.z)) target = k;   // Far enough to change lanes first.
             if (target == null) { Log($"kicker {chunk}: FAIL no KickerObstacle showing on {run.Themes[theme].displayName}"); yield break; }
             var tb = target.GetComponent<Collider>().bounds;
             int launches0 = ab.RampLaunches, picked0 = director != null ? director.PackagesPickedUp : 0;
             float overBy = float.NegativeInfinity, roofTime = 0f;
             bool shot = false;
             float t0 = Time.time;
-            if (pu != null) pu.ClearAll();   // No power-up help (and no invincibility grace).
+            if (pu != null) pu.ClearAll();
+            bool approach = false;
             while (!player.IsCrashed && player.transform.position.z < tb.max.z + 3f && Time.time - t0 < 12f)
             {
+                // The run-up (an earlier copy of the chunk may start right where we stand after the rebuild) is
+                // protected; from 45 m before the measured wall on, no help at all.
+                if (!approach && player.transform.position.z < tb.min.z - 45f) { if (pu != null) pu.GrantGrace(0.3f); }
+                else if (!approach) { approach = true; if (pu != null) pu.ClearAll(); }
+                tb = target.GetComponent<Collider>().bounds;   // Re-read: a floating-origin shift moves everything.
                 if (player.CurrentLane != lane && player.transform.position.z < tb.min.z - 25f) player.RequestLaneChange(lane - player.CurrentLane);
                 var p = player.transform.position;
                 if (p.z > tb.min.z - 0.5f && p.z < tb.min.z + 0.8f) overBy = Mathf.Max(overBy, p.y - tb.max.y);

@@ -32,6 +32,8 @@ namespace DeliveryDriver.Core
         public static bool RightPressed => Play(Down(KeyCode.D) || Down(KeyCode.RightArrow));
         public static bool JumpPressed => Play(Down(KeyCode.Space) || Down(KeyCode.W) || Down(KeyCode.UpArrow));
         public static bool SlidePressed => Play(Down(KeyCode.S) || Down(KeyCode.DownArrow) || Down(KeyCode.LeftControl));
+        /// <summary>E: switch the map's gear (snowboard / rocket) on or off.</summary>
+        public static bool GearPressed => Play(Down(KeyCode.E));
         public static bool PunchPressed => Play(Down(KeyCode.E) || Down(KeyCode.F) || (Input.GetMouseButtonDown(0) && !PointerOverUI));
         public static bool RestartPressed => Down(KeyCode.R);
         public static bool PausePressed => Down(KeyCode.Escape) || Down(KeyCode.P);

@@ -120,9 +120,13 @@ namespace DeliveryDriver.Dev
         }
 
         // ------------------------------------------------------------- the bot
+        private MapAbilities gear;
+
         private void Update()
         {
             if (!driving || player.IsCrashed) return;
+            if (gear == null) gear = player.GetComponent<MapAbilities>();
+            if (gear != null && gear.MapLaunches && !gear.GearOn) gear.SetGear(true);   // Press E: snowboard / rocket on.
             float speed = Mathf.Max(1f, player.ForwardSpeed);
             float front = player.transform.position.z + 0.4f;
             float look = Mathf.Max(60f, speed * 2.5f);   // Far enough to line up with a kicker before its ramp starts.
