@@ -26,16 +26,16 @@ namespace DeliveryDriver.Core
         [Header("Speed")]
         [Tooltip("Untick to fall back to the player's original time-based speed curve.")]
         [SerializeField] private bool rampEnabled = true;
-        [Tooltip("Forward speed added per 100 m travelled (m/s). 0.3 = start 12 -> cap 30 after 6 km.")]
-        [SerializeField, Min(0f)] private float speedRampRate = 0.3f;
+        [Tooltip("Forward speed added per 100 m travelled (m/s). 0.15 = start 12 -> 15 at 2 km -> cap 24 at 8 km.")]
+        [SerializeField, Min(0f)] private float speedRampRate = 0.15f;
         [Tooltip("Hard cap so runs stay playable (m/s).")]
-        [SerializeField, Min(1f)] private float maxForwardSpeed = 30f;
+        [SerializeField, Min(1f)] private float maxForwardSpeed = 24f;
         [Tooltip("Most the base speed may change per second (smooths map switches and test jumps).")]
         [SerializeField, Min(0.1f)] private float maxSpeedChangePerSecond = 4f;
 
         [Header("Reaction Time")]
         [Tooltip("minReactionTime tightens toward this as speed approaches the cap (seconds). Never tighter.")]
-        [SerializeField, Min(0.05f)] private float minReactionTimeFloor = 0.36f;
+        [SerializeField, Min(0.05f)] private float minReactionTimeFloor = 0.55f;
 
         [Header("Obstacle Density")]
         [Tooltip("Extra chance per 100 m that a breather chunk is swapped for one with obstacles.")]

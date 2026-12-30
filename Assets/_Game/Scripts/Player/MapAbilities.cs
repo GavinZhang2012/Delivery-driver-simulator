@@ -6,13 +6,15 @@ using UnityEngine;
 namespace DeliveryDriver.Player
 {
     /// <summary>
-    /// The current map's gear (TrackTheme > Movement > Abilities), switched on and off with E:
+    /// The current map's gear (TrackTheme > Movement > Abilities), used with E for a limited time:
     ///
     ///   Main Street   Punch       E punches (handled by PlayerController.RequestPunch)
-    ///   Frostbite     Snowboard   E: snowboard on / off. On: a bit faster, and kickers (SnowboardRamp) launch you
-    ///   Zero-G        Rocket      E: rocket on / off. On: much faster on the ground, and kickers launch you
+    ///   Frostbite     Snowboard   E: snowboard for 3 s (a bit faster, kickers launch you), then 3 s cooldown
+    ///   Zero-G        Rocket      E: like the punch, a short burst (2 s) that only matters on a launch pad:
+    ///                             hit the pad while it's lit and it fires you over the force field. 1 s cooldown.
     ///
-    /// The board / rocket only shows while it's on. It starts off on every run and map switch.
+    /// If the time runs out mid-air after a launch, the gear stays on until you land. The board / rocket only
+    /// shows while it's on. It's off (and ready) on every run and map switch.
     ///
     /// Levels are built around it: some walls can only be cleared by flying off a kicker, some roofs can
     /// only be reached that way, and packages hang along the arcs. Uses PlayerController's ability hooks
@@ -26,11 +28,18 @@ namespace DeliveryDriver.Player
         [SerializeField, Min(1f)] private float snowboardSpeedMultiplier = 1.2f;
         [Tooltip("Extra height of the jump off a kicker's lip (metres) when the kicker doesn't set its own.")]
         [SerializeField, Min(0.5f)] private float rampLaunchHeight = 5f;
+        [Tooltip("Seconds the snowboard lasts after E.")]
+        [SerializeField, Min(0.1f)] private float snowboardDuration = 3f;
+        [Tooltip("Seconds after the snowboard comes off before E works again.")]
+        [SerializeField, Min(0f)] private float snowboardCooldown = 3f;
         [SerializeField] private GameObject snowboardVisual;
 
         [Header("Rocket (Zero-G)")]
-        [Tooltip("x Run speed with the rocket on (E in Zero-G). It stays on the ground: you still jump, slide and dodge.")]
-        [SerializeField, Min(1f)] private float rocketSpeedMultiplier = 1.5f;
+        [Tooltip("x Run speed while the rocket burns. 1 = the rocket is only for the launch pads.")]
+        [SerializeField, Min(1f)] private float rocketSpeedMultiplier = 1f;
+        [Tooltip("Seconds the rocket stays lit after E: reach a launch pad's lip inside this window. Press E just before the pad.")]
+        [SerializeField, Min(0.1f)] private float rocketDuration = 2f;
+        [SerializeField, Min(0f)] private float rocketCooldown = 1f;
         [SerializeField] private GameObject rocketVisual;
 
         [Header("Feel")]
@@ -43,8 +52,17 @@ namespace DeliveryDriver.Player
         private float onRampTime = -99f;
 
         public bool OnSnowboard { get; private set; }
-        /// <summary>The player has switched this map's gear on (E). Off at the start of every run and on every map switch.</summary>
-        public bool GearOn { get; private set; }
+        /// <summary>This map's gear is on (E pressed, its time not up yet). Off at the start of every run and on every map switch.</summary>
+        public bool GearOn => gearTimer > 0f || holdInAir;
+        /// <summary>Seconds of gear left (0 when off).</summary>
+        public float GearTimeLeft => gearTimer;
+        /// <summary>Seconds until E works again (0 = ready).</summary>
+        public float CooldownLeft => cooldownTimer;
+        /// <summary>E would switch the gear on right now.</summary>
+        public bool GearReady => MapLaunches && !GearOn && cooldownTimer <= 0f;
+        private float gearTimer, cooldownTimer;
+        private bool holdInAir;          // Time ran out mid-launch: stays on until we land.
+        private bool launchedThisUse;
         private MovementModifiers gearMods;
         public bool RocketOn { get; private set; }
         /// <summary>
@@ -102,10 +120,11 @@ namespace DeliveryDriver.Player
         {
             if (player.IsCrashed) return;
 
-            // E switches the map's gear on / off (it starts off, and goes off again on a map switch).
+            // E switches the map's gear on for its duration, then it cools down (off and ready again on a map switch).
             var mods = player.Modifiers;
-            if (!ReferenceEquals(mods, gearMods)) { gearMods = mods; GearOn = false; }
-            if (GameInput.GearPressed && MapLaunches) GearOn = !GearOn;
+            if (!ReferenceEquals(mods, gearMods)) { gearMods = mods; gearTimer = cooldownTimer = 0f; holdInAir = false; }
+            if (GameInput.GearPressed) SetGear(true);
+            TickTimers(mods);
             SetSnowboard(GearOn && mods.Has(ThemeAbility.Snowboard));
             SetRocket(GearOn && mods.Has(ThemeAbility.Rocket));
 
@@ -134,13 +153,51 @@ namespace DeliveryDriver.Player
             Toggled?.Invoke("Rocket", on);
         }
 
-        /// <summary>Switch the map's gear on / off from code (what E does). Ignored on maps without a snowboard / rocket.</summary>
-        public void SetGear(bool on) => GearOn = on && MapLaunches;
+        /// <summary>
+        /// true = what E does: switch the gear on for its duration (ignored while on, cooling down, or on maps
+        /// without a snowboard / rocket). false = switch it off now (the cooldown starts).
+        /// </summary>
+        public void SetGear(bool on)
+        {
+            var mods = player != null ? player.Modifiers : null;
+            if (on)
+            {
+                if (!GearReady || mods == null) return;
+                gearTimer = mods.Has(ThemeAbility.Rocket) ? rocketDuration : snowboardDuration + UpgradeManager.SnowboardBonusSeconds;
+                launchedThisUse = false;
+            }
+            else if (GearOn) EndGear(mods);
+        }
+
+        private void TickTimers(MovementModifiers mods)
+        {
+            if (cooldownTimer > 0f) cooldownTimer = Mathf.Max(0f, cooldownTimer - Time.deltaTime);
+            if (holdInAir)
+            {
+                if (player.IsGrounded) EndGear(mods);   // Landed after the time ran out.
+                return;
+            }
+            if (gearTimer <= 0f) return;
+            gearTimer -= Time.deltaTime;
+            if (gearTimer > 0f) return;
+            gearTimer = 0f;
+            if (launchedThisUse && !player.IsGrounded) holdInAir = true;   // Keep the board / rocket for the landing.
+            else EndGear(mods);
+        }
+
+        private void EndGear(MovementModifiers mods)
+        {
+            gearTimer = 0f;
+            holdInAir = false;
+            float cd = mods != null && mods.Has(ThemeAbility.Rocket) ? rocketCooldown : snowboardCooldown;
+            cooldownTimer = Mathf.Max(0.25f, cd - UpgradeManager.CooldownCutSeconds);   // Tip Shop: Quick Recharge.
+        }
 
         /// <summary>Everything off at once (crash, restart).</summary>
         public void StopAll()
         {
-            GearOn = false;
+            gearTimer = cooldownTimer = 0f;
+            holdInAir = false;
             OnSnowboard = false;
             RocketOn = false;
             ramp = null;
@@ -165,6 +222,7 @@ namespace DeliveryDriver.Player
             {
                 player.LaunchToHeight(ramp.LaunchHeight > 0f ? ramp.LaunchHeight : rampLaunchHeight);
                 RampLaunches++;
+                launchedThisUse = true;
                 ramp = null;
             }
             else if (Time.time - onRampTime > 0.5f) ramp = null;   // Jumped off the side / sideways.

@@ -53,9 +53,9 @@ namespace DeliveryDriver.Track
         [Tooltip("Push obstacle rows apart so the player always has time to react. Lane-blocking is never changed: only the gaps grow.")]
         [SerializeField] private bool enforceRowSpacing = true;
         [Tooltip("Seconds of road between one row and the next (gap = forward speed x this). A TrackTheme can override it.")]
-        [SerializeField, Min(0f)] private float minReactionTime = 0.45f;
+        [SerializeField, Min(0f)] private float minReactionTime = 0.7f;
         [Tooltip("Used instead after a row with NO open lane (it forced a jump, slide or punch), unless the next row's open lane lines up with that row's jump/slide lane. A TrackTheme can override it.")]
-        [SerializeField, Min(0f)] private float postActionRecoveryTime = 0.6f;
+        [SerializeField, Min(0f)] private float postActionRecoveryTime = 0.9f;
         [Tooltip("Obstacles closer than this along Z count as one row (staggered formations).")]
         [SerializeField, Min(0f)] private float rowMergeGap = 3f;
 
@@ -124,10 +124,13 @@ namespace DeliveryDriver.Track
 
         private TrackSegment[] introChunks;
         private readonly Queue<TrackSegment> introQueue = new Queue<TrackSegment>();
+        private readonly List<TrackSegment> introPick = new List<TrackSegment>();
+        [Tooltip("How many of the map's intro chunks open a run, picked at random and in random order (so no two starts are the same).")]
+        [SerializeField, Min(0)] private int introLength = 2;
 
         /// <summary>
-        /// The map's opening chunks (TrackTheme.introChunks): laid in order right after the start road on a
-        /// Rebuild, or next in line when you switch to this map mid-run. Null = none.
+        /// The map's opening chunks (TrackTheme.introChunks): introLength of them, shuffled, laid right after the
+        /// start road on a Rebuild, or next in line when you switch to this map mid-run. Null = none.
         /// </summary>
         public void SetIntroChunks(TrackSegment[] chunks)
         {
@@ -138,7 +141,14 @@ namespace DeliveryDriver.Track
         private void QueueIntro()
         {
             introQueue.Clear();
-            if (introChunks != null) foreach (var c in introChunks) if (c != null) introQueue.Enqueue(c);
+            introPick.Clear();
+            if (introChunks != null) foreach (var c in introChunks) if (c != null) introPick.Add(c);
+            for (int i = introPick.Count - 1; i > 0; i--)   // Fisher-Yates.
+            {
+                int j = Random.Range(0, i + 1);
+                (introPick[i], introPick[j]) = (introPick[j], introPick[i]);
+            }
+            for (int i = 0; i < introPick.Count && i < introLength; i++) introQueue.Enqueue(introPick[i]);
         }
 
         /// <summary>DifficultyRamp hook: t = 0 (no tightening) .. 1 (reaction time at the floor).</summary>

@@ -11,7 +11,7 @@ namespace DeliveryDriver.EditorTools
     ///   Frostbite     ice: straight-line jump / slide rhythms and squeezes, few lane changes (steering is slippery)
     ///   Zero-G        low gravity: weaves, launch-pad ramps, a high sky bridge, hills and asteroid fields
     ///
-    /// No chunk is shared between maps (only the safe start road). Every chunk is still passable on every
+    /// Chunks are map-specific except the parked-car hops (BuildCarHopChunks) and the safe start road. Every chunk is still passable on every
     /// map, because switching maps mid-run keeps the ~260 m of track already laid (the -ddplay bot checks
     /// every chunk on every map).
     /// </summary>
@@ -24,6 +24,7 @@ namespace DeliveryDriver.EditorTools
                 "Medium_Slalom", "Medium_Overpass", "Medium_OncomingAlley", "Medium_PunchAlley",
                 "Hard_PunchWall", "Hard_Truck", "Hard_OncomingDouble", "Hard_RushHour",
                 "Easy_Traffic", "Medium_TwoWayTraffic", "Hard_Gridlock",
+                "Easy_CarHop", "Medium_CarHopWeave", "Hard_TrafficJam", "Medium_CarHopSplit", "Easy_CarPark",
             },
             new[] {   // Frostbite Boulevard
                 "Easy_IceRink", "Easy_JumpSlide", "Easy_PorchParade", "Easy_Squeeze",
@@ -32,12 +33,14 @@ namespace DeliveryDriver.EditorTools
                 "Easy_Kicker", "Medium_DoubleKicker", "Hard_BigAir",
                 "Easy_SideKickers", "Easy_KickerAlley", "Medium_KickerSlalom", "Medium_SplitKickers", "Hard_TwinKickers", "Hard_KickerGauntlet",
                 "Medium_IceWallLeft", "Medium_IceWallSplit", "Hard_IceWallMiddle", "Medium_TruckJump", "Hard_TruckJump",
+                "Easy_CarHop", "Medium_CarHopSplit", "Easy_CarPark",   // Straight lines of cars: little steering on ice.
             },
             new[] {   // Zero-G Strip Mall
                 "Easy_Weave", "Easy_LaunchPads", "Easy_Moonwalk",
                 "Medium_SlalomWeave", "Medium_SkyBridge", "Medium_Hill",
                 "Hard_SlalomZigzag", "Hard_Asteroids", "Hard_Gauntlet",
                 "Medium_ForceFieldRight", "Medium_ForceFieldTwin", "Hard_ForceFieldMiddle",
+                "Medium_CarHopWeave", "Hard_TrafficJam", "Easy_CarPark",
             },
         };
 
@@ -214,13 +217,132 @@ namespace DeliveryDriver.EditorTools
             list.Add(c.Save());
 
             BuildKickerChunks(list);
+            BuildCarHopChunks(list);
+        }
+
+        // ---- Parked cars you can run over -----------------------------------------------------------
+        // A parked car is walkable geometry (Ground layer, never a crash): a sloped bonnet + windscreen (27 deg,
+        // under the 50 deg slope limit) up to a flat 1.3 m roof. Run straight up onto it, jump roof to roof,
+        // and if you drop into a gap the next car's front just carries you up again. Packages sit on the roofs
+        // and hang in the air over the gaps, so hopping is the best line. Teal = rideable, like the ramps.
+        private const float CarRoof = 1.3f, CarSlope = 2.6f;
+
+        private static void ParkedCar(Chunk c, int lane, float z, float length = 5f)
+        {
+            float x = LX(lane), w = ObstacleWidth;
+            Wedge(c, "ParkedCar_Front", z, z + CarSlope, CarRoof, x, w, "ParkedCar");
+            Box("ParkedCar_Roof", c.Geometry, new Vector3(x, CarRoof * 0.5f, z + CarSlope + (length - CarSlope) * 0.5f),
+                new Vector3(w, CarRoof, length - CarSlope), "ParkedCar", groundLayer);
+            foreach (float wz in new[] { z + 0.9f, z + length - 0.9f })
+                foreach (float sx in new[] { -1f, 1f })
+                {
+                    var wheel = Prim(PrimitiveType.Cylinder, "Wheel", c.Geometry, new Vector3(x + sx * (w * 0.5f - 0.05f), 0.36f, wz), new Vector3(0.72f, 0.12f, 0.72f), "Tyre");
+                    wheel.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
+                    wheel.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+        }
+
+        /// <summary>A line of parked cars in one lane (gap metres between bumpers), packages on each roof and over each gap.</summary>
+        private static float CarLine(Chunk c, int lane, float z, int count, float gap = 3f, float length = 5f, bool packages = true)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                ParkedCar(c, lane, z, length);
+                if (packages)
+                {
+                    PackageRow(c, lane, CarRoof, z + CarSlope + 1f);                            // On the roof...
+                    if (i < count - 1) PackageRow(c, lane, CarRoof + 1.2f, z + length + gap * 0.5f);   // ...and up over the gap.
+                }
+                z += length + gap;
+            }
+            return z;
+        }
+
+        private static void BuildCarHopChunks(List<TrackSegment> list)
+        {
+            // Straight line of cars down the middle; hurdles either side.
+            var c = new Chunk("Easy_CarHop", SegmentDifficulty.Easy);
+            CarLine(c, 0, 6f, 4);                               // z 6-38, hop hop hop
+            Low(c, -1, 18f); Low(c, 1, 18f);                    // [J car J]
+            Mystery(c, 0, CarRoof, 33.5f);                      // On the last roof.
+            Houses(c);
+            list.Add(c.Save());
+
+            // Cars stepping across the lanes: hop across the roofs while the road weaves round blocks.
+            c = new Chunk("Medium_CarHopWeave", SegmentDifficulty.Medium);
+            CarLine(c, -1, 5f, 2);                              // left z 5-18
+            CarLine(c, 0, 14f, 2);                              // middle z 14-27 (overlaps: step across)
+            CarLine(c, 1, 23f, 2);                              // right z 23-36
+            Block(c, 1, 10f);                                   // road line: [car . X]
+            Block(c, -1, 30f);                                  //            [X . car]
+            Houses(c);
+            list.Add(c.Save());
+
+            // Gridlock: parked cars staggered in all three lanes. You're on a roof or about to be.
+            c = new Chunk("Hard_TrafficJam", SegmentDifficulty.Hard);
+            CarLine(c, -1, 4f, 3, 7f, packages: false);         // z 4, 16, 28
+            CarLine(c, 0, 9f, 3, 7f);                           // z 9, 21, 33
+            CarLine(c, 1, 6f, 3, 7f, packages: false);          // z 6, 18, 30
+            Mystery(c, 0, CarRoof, 25f);
+            Houses(c);
+            list.Add(c.Save());
+
+            // Two car lines with a duck-sign lane between: roofs either side, or slide down the middle.
+            c = new Chunk("Medium_CarHopSplit", SegmentDifficulty.Medium);
+            CarLine(c, -1, 6f, 3, 4f);
+            CarLine(c, 1, 8f, 3, 4f);
+            High(c, 0, 16f); High(c, 0, 30f);                   // [car S car]
+            Houses(c);
+            list.Add(c.Save());
+
+            // Breather: a short car park, no hazards. Hop for the packages.
+            c = new Chunk("Easy_CarPark", SegmentDifficulty.Easy);
+            CarLine(c, -1, 8f, 2, 6f);
+            CarLine(c, 1, 12f, 2, 6f);
+            CarLine(c, 0, 24f, 2, 3f);
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            // ---- Extra openers (each run picks 2 of its map's intros at random)
+            c = new Chunk("Intro_MainStreetCars", SegmentDifficulty.Easy);
+            CarLine(c, 0, 6f, 3);                               // Straight onto the cars...
+            Low(c, -1, 14f); Low(c, 1, 14f);
+            Car(c, 1, 34f, 8f);                                 // ...while a car drives down the right lane.
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            c = new Chunk("Intro_MainStreetEasy", SegmentDifficulty.Easy);
+            Low(c, 0, 10f);                                     // [. J .]
+            High(c, -1, 22f); High(c, 1, 22f);                  // [S . S]
+            CarLine(c, -1, 28f, 1); CarLine(c, 1, 28f, 1);      // two cars to hop
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            c = new Chunk("Intro_FrostbiteCars", SegmentDifficulty.Easy);
+            CarLine(c, 0, 6f, 2, 4f);                           // Snowed-in cars down the middle (no steering needed).
+            Low(c, -1, 26f); Low(c, 0, 26f); Low(c, 1, 26f);    // [J J J]
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            c = new Chunk("Intro_FrostbiteEasy", SegmentDifficulty.Easy);
+            Low(c, -1, 10f); Low(c, 0, 10f); Low(c, 1, 10f);    // [J J J]
+            High(c, -1, 26f); High(c, 0, 26f); High(c, 1, 26f); // [S S S]
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            c = new Chunk("Intro_ZeroGCars", SegmentDifficulty.Easy);
+            CarLine(c, -1, 6f, 2); CarLine(c, 1, 10f, 2);       // Floaty hops between roofs.
+            Low(c, 0, 20f);
+            Houses(c, dense: true);
+            list.Add(c.Save());
         }
 
         private static readonly string[][] MapIntros =
         {
-            new[] { "Intro_MainStreet", "Intro_MainStreetRun" },
-            new[] { "Intro_Frostbite", "Intro_FrostbiteRun", "Intro_Frostbite2" },
-            new[] { "Intro_ZeroG", "Intro_ZeroGRun", "Intro_ZeroG2" },
+            // A run opens with 2 of these, picked at random (SegmentSpawner.introLength).
+            new[] { "Intro_MainStreet", "Intro_MainStreetRun", "Intro_MainStreetCars", "Intro_MainStreetEasy" },
+            new[] { "Intro_Frostbite", "Intro_FrostbiteRun", "Intro_Frostbite2", "Intro_FrostbiteCars", "Intro_FrostbiteEasy" },
+            new[] { "Intro_ZeroG", "Intro_ZeroGRun", "Intro_ZeroG2", "Intro_ZeroGCars" },
         };
 
         // ---- Kicker-built levels -----------------------------------------------------------------
@@ -454,12 +576,24 @@ namespace DeliveryDriver.EditorTools
                     if (sidewalk != null) themes[i].sidewalkMaterial = sidewalk;
                     if (curb != null) themes[i].curbMaterial = curb;
                 }
-                themes[i].movement.abilities = MapAbility[i];   // Punch (E) / Snowboard (always on) / Rocket (always on).
-                if (i == 1) themes[i].mechanicDescription = "You're on a snowboard the whole way: slippery steering, and the white kickers launch you over ice walls and onto truck roofs.";
+                else
+                {
+                    // Frostbite: snow road. Zero-G: dark metal road. Their sidewalks / curbs stay greybox.
+                    var road = RoadMaterial(i);
+                    if (road != null) themes[i].roadMaterial = road;
+                }
+                themes[i].movement.abilities = MapAbility[i];   // Punch (E) / Snowboard (E, 3 s) / Rocket (E, off the pads).
+                if (i == 1)
+                {
+                    themes[i].mechanicDescription = "Slippery steering. Press E for 3 s on the snowboard (then 3 s cooldown): the white kickers launch you over ice walls and onto truck roofs.";
+                    // Lane changes take 1.9x as long on ice: more road between rows.
+                    themes[i].minReactionTime = 0.9f;
+                    themes[i].postActionRecoveryTime = 1.1f;
+                }
                 if (i == 2)
                 {
-                    themes[i].mechanicDescription = "Rocket strapped on the whole way: really fast, floaty jumps, and the white pads launch you over force fields.";
-                    themes[i].maxForwardSpeed = 24f;   // x1.5 rocket on top = 36 m/s, the same top speed as the snowboard.
+                    themes[i].mechanicDescription = "Floaty jumps. Like the punch, the rocket is for one thing: press E just before a white pad to fire over the force field.";
+                    themes[i].maxForwardSpeed = 22f;   // No more rocket speed boost; low gravity keeps it a touch slower.
                 }
                 UnityEditor.EditorUtility.SetDirty(themes[i]);
             }

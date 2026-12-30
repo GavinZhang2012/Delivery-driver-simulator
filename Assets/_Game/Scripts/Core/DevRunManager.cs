@@ -16,6 +16,8 @@ namespace DeliveryDriver.Core
         [SerializeField] private PlayerController player;
         [SerializeField] private SegmentSpawner spawner;
         [SerializeField] private Camera viewCamera;
+        [Tooltip("The scene's sun. Maps with Override Sun change its colour / strength; others get the scene's own back.")]
+        [SerializeField] private Light sun;
 
         [Header("Maps")]
         [SerializeField] private TrackTheme[] themes = new TrackTheme[0];
@@ -40,6 +42,53 @@ namespace DeliveryDriver.Core
         public string CrashReason { get; private set; }
 
         private static readonly Color DevSky = new Color(0.66f, 0.74f, 0.82f);
+
+        // The scene's own look (golden hour), restored on maps that don't override it.
+        private Color baseAmbientSky, baseAmbientEquator, baseAmbientGround, baseSunColor;
+        private float baseSunIntensity, baseSunShadow;
+        private UnityEngine.Rendering.AmbientMode baseAmbientMode;
+
+        private void Awake()
+        {
+            baseAmbientMode = RenderSettings.ambientMode;
+            baseAmbientSky = RenderSettings.ambientSkyColor;
+            baseAmbientEquator = RenderSettings.ambientEquatorColor;
+            baseAmbientGround = RenderSettings.ambientGroundColor;
+            if (sun == null) { var rig = FindAnyObjectByType<LightingRig>(); if (rig != null) sun = rig.sun; }
+            if (sun != null) { baseSunColor = sun.color; baseSunIntensity = sun.intensity; baseSunShadow = sun.shadowStrength; }
+        }
+
+        /// <summary>Skybox (or flat colour), reflections, ambient and sun for a map (null = plain Dev Map).</summary>
+        private void ApplySkyAndLight(TrackTheme t)
+        {
+            Material sky = t != null ? t.skybox : null;
+            RenderSettings.skybox = sky;
+            if (viewCamera != null)
+            {
+                viewCamera.clearFlags = sky != null ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
+                viewCamera.backgroundColor = t != null ? t.skyColor : DevSky;
+            }
+            Texture cube = t != null ? t.SkyCubemap : null;
+            if (cube != null)
+            {
+                RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom;
+                RenderSettings.customReflectionTexture = cube;
+            }
+
+            bool amb = t != null && t.overrideAmbient;
+            RenderSettings.ambientMode = amb ? UnityEngine.Rendering.AmbientMode.Trilight : baseAmbientMode;
+            RenderSettings.ambientSkyColor = amb ? t.ambientSky : baseAmbientSky;
+            RenderSettings.ambientEquatorColor = amb ? t.ambientEquator : baseAmbientEquator;
+            RenderSettings.ambientGroundColor = amb ? t.ambientGround : baseAmbientGround;
+
+            if (sun != null)
+            {
+                bool s = t != null && t.overrideSun;
+                sun.color = s ? t.sunColor : baseSunColor;
+                sun.intensity = s ? t.sunIntensity : baseSunIntensity;
+                sun.shadowStrength = s ? t.sunShadowStrength : baseSunShadow;
+            }
+        }
 
         private void OnEnable() => ChoiceTunnel.MapChosen += OnMapChosen;
         private void OnDisable() => ChoiceTunnel.MapChosen -= OnMapChosen;
@@ -74,7 +123,7 @@ namespace DeliveryDriver.Core
             spawner.SetChunkPool(null);   // Dev Map: every chunk.
             spawner.SetIntroChunks(null);
             if (Ramp != null) Ramp.SetTheme(null);
-            if (viewCamera != null) viewCamera.backgroundColor = DevSky;
+            ApplySkyAndLight(null);
             ApplyFog();
         }
 
@@ -112,7 +161,7 @@ namespace DeliveryDriver.Core
             spawner.SetChunkPool(t.chunkPool);   // This map's own chunks from here on (track already laid stays).
             spawner.SetIntroChunks(t.introChunks);   // ...opening with its showcase chunk(s).
             if (Ramp != null) Ramp.SetTheme(t);
-            if (viewCamera != null) viewCamera.backgroundColor = t.skyColor;
+            ApplySkyAndLight(t);
             ApplyFog();
         }
 

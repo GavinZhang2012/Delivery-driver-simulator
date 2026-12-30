@@ -79,10 +79,26 @@ namespace DeliveryDriver.Track
         [Range(0f, 0.05f)] public float fogDensity = 0.011f;
         [HideInInspector] public int fogVersion;   // DevMapBuilder: 1 = ExponentialSquared defaults, 2 = 20% thinner (each applied once).
 
+        [Header("Sky & Light")]
+        [Tooltip("Skybox material (Skybox/Cubemap with an HDRI from Art/Skies). Its cubemap also feeds glossy reflections. Empty = flat Sky Color.")]
+        public Material skybox;
+        [Tooltip("Use this map's own ambient colours. Off = the scene's golden-hour ambient.")]
+        public bool overrideAmbient;
+        public Color ambientSky = new Color(0.62f, 0.68f, 0.8f);
+        public Color ambientEquator = new Color(0.6f, 0.52f, 0.46f);
+        public Color ambientGround = new Color(0.28f, 0.25f, 0.23f);
+        [Tooltip("Use this map's own sun colour / strength (direction stays). Off = the scene's golden-hour sun.")]
+        public bool overrideSun;
+        public Color sunColor = Color.white;
+        [Min(0f)] public float sunIntensity = 1f;
+        [Range(0f, 1f)] public float sunShadowStrength = 0.85f;
+        [HideInInspector] public int skyVersion;   // DevMapBuilder: 1 = HDRI skies + matched fog / ambient / sun (applied once).
+
         /// <summary>The fog colour actually used.</summary>
         public Color FogColor => fogMatchesSky ? skyColor : fogColor;
 
-        // Later: chunk prefab lists, obstacle mix, item box odds, music, skybox...
+        /// <summary>The skybox's cubemap (for reflections), or null.</summary>
+        public Texture SkyCubemap => skybox != null && skybox.HasProperty("_Tex") ? skybox.GetTexture("_Tex") : null;
 
         public string FullName => string.IsNullOrEmpty(subtitle) ? displayName : $"{displayName}: {subtitle}";
     }

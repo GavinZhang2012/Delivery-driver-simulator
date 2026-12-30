@@ -120,6 +120,19 @@ namespace DeliveryDriver.UI
             if (s != GameFlow.State.Paused && settings != null && settings.IsOpen) settings.Close();
         }
 
+        private MapAbilities gear;
+
+        /// <summary>Snowboard / rocket status for the power-up corner: time left, cooldown, or ready (E).</summary>
+        private string GearLine()
+        {
+            if (gear == null) gear = player.GetComponent<MapAbilities>();
+            if (gear == null || player.IsCrashed || !gear.MapLaunches) return "";
+            string n = gear.AbilityName.ToUpperInvariant();
+            if (gear.GearOn) return $"<color=#7CF0FF>{n}  {gear.GearTimeLeft:0.0}s</color>";
+            if (gear.CooldownLeft > 0f) return $"<color=#9AA3AD>{n}  recharging {gear.CooldownLeft:0.0}s</color>";
+            return $"<color=#7CFF8A>{n} READY  [E]</color>";
+        }
+
         private void OnPowerUp(PowerUpType t) => Banner($"? {PowerUpManager.DisplayName(t).ToUpperInvariant()} !", powerUpColor);
         private void OnShieldPopped() => Banner("POP!  Bubble Wrap saved you", powerUpColor);
 
@@ -207,7 +220,9 @@ namespace DeliveryDriver.UI
             if (powerUpText != null)
             {
                 string active = powerUps != null && !player.IsCrashed ? powerUps.Summary : "";
-                powerUpText.text = active.Length > 0 ? "<size=70%>POWER-UPS</size>\n" + active : "";
+                string gearLine = GearLine();
+                powerUpText.text = (active.Length > 0 ? "<size=70%>POWER-UPS</size>\n" + active : "") +
+                                   (gearLine.Length > 0 ? (active.Length > 0 ? "\n" : "") + gearLine : "");
             }
 
             if (bannerText != null && bannerText.gameObject.activeSelf && Time.time > bannerUntil)

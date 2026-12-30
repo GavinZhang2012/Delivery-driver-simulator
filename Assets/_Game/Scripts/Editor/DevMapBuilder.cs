@@ -33,7 +33,7 @@ namespace DeliveryDriver.EditorTools
         public const string ScenePath = Root + "/Scenes/DevMap.unity";
 
         /// <summary>Bump when the generated content changes; the editor then regenerates it once (DevMapAutoOpen).</summary>
-        public const int Version = 27;   // 27 = houses are the imported Tokyo shop buildings (Art/Buildings/TokyoBuildings.glb). 26 = house polish (shared meshes, recessed windows, foundations, eaves, street dressing), thinner fog, gear on E. 25 = 6 textured house styles (Houses.cs) + HouseVariant. 24 = more obstacles at the start (run intro chunks). 23 = Main Street PBR asphalt / sidewalk / curb strip, world-anchored ground UVs, force-field fix. 22 =golden-hour sun, Global Volume (ACES, contrast, bloom), LightingRig. 21 =gear always on, kicker walls/roofs, map intro chunks, fog, sun bias. 20 =narrow Frostbite kickers (+6 chunks), bolder +$. 19 =obstacle archetype colours, sidewalks, next-house beacon, rocket = speed only. 18 =HUD backings, packages on a collectable route, no miss banner. 17 =AudioManager. 16 =map abilities on E (snowboard, rocket) + cars + kickers. 15 =per-map chunk pools + 8 map-specific chunks (30 total). 14 =no lilac porch bands on the road + "+$N" side feed. 13 =slower speed ramp (0.3 m/s per 100 m, cap at ~6 km). 12 =~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
+        public const int Version = 28;   // 28 = HDRI skies per map (Art/Skies, matched fog / ambient / sun), snow + dark metal roads, gear timers (snowboard 3 s + 3 s cooldown, rocket = pad-only burst), parked cars to hop (5 chunks), random intros, slower speed ramp, wider reaction spacing. 27 = houses are the imported Tokyo shop buildings (Art/Buildings/TokyoBuildings.glb). 26 = house polish (shared meshes, recessed windows, foundations, eaves, street dressing), thinner fog, gear on E. 25 = 6 textured house styles (Houses.cs) + HouseVariant. 24 = more obstacles at the start (run intro chunks). 23 = Main Street PBR asphalt / sidewalk / curb strip, world-anchored ground UVs, force-field fix. 22 =golden-hour sun, Global Volume (ACES, contrast, bloom), LightingRig. 21 =gear always on, kicker walls/roofs, map intro chunks, fog, sun bias. 20 =narrow Frostbite kickers (+6 chunks), bolder +$. 19 =obstacle archetype colours, sidewalks, next-house beacon, rocket = speed only. 18 =HUD backings, packages on a collectable route, no miss banner. 17 =AudioManager. 16 =map abilities on E (snowboard, rocket) + cars + kickers. 15 =per-map chunk pools + 8 map-specific chunks (30 total). 14 =no lilac porch bands on the road + "+$N" side feed. 13 =slower speed ramp (0.3 m/s per 100 m, cap at ~6 km). 12 =~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
         public const string VersionFile = "ProjectSettings/DeliveryDriver_DevMapVersion.txt";
 
         public static bool IsUpToDate =>
@@ -116,7 +116,12 @@ namespace DeliveryDriver.EditorTools
             RenderSettings.ambientSkyColor = new Color(0.62f, 0.68f, 0.8f);      // cool sky fill in the shadows...
             RenderSettings.ambientEquatorColor = new Color(0.6f, 0.52f, 0.46f);  // ...warm bounce from the horizon
             RenderSettings.ambientGroundColor = new Color(0.28f, 0.25f, 0.23f);
-            RenderSettings.skybox = null;
+            RenderSettings.skybox = themes[0].skybox;   // DevRunManager swaps sky, reflections, ambient and sun per map.
+            if (themes[0].SkyCubemap != null)
+            {
+                RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
+                RenderSettings.customReflectionTexture = themes[0].SkyCubemap;
+            }
             // Fog saved ON in the scene (DevRunManager recolours it per map at runtime). Saving it on also keeps
             // the build from stripping URP's fog shader variants.
             RenderSettings.fog = true;
@@ -129,7 +134,7 @@ namespace DeliveryDriver.EditorTools
 
             var camGo = new GameObject("Main Camera") { tag = "MainCamera" };
             var cam = camGo.AddComponent<Camera>();
-            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.clearFlags = themes[0].skybox != null ? CameraClearFlags.Skybox : CameraClearFlags.SolidColor;
             cam.backgroundColor = themes[0].skyColor;
             cam.farClipPlane = 450f;
             cam.nearClipPlane = 0.2f;
@@ -185,6 +190,7 @@ namespace DeliveryDriver.EditorTools
             Set(manager, "player", player);
             Set(manager, "spawner", spawner);
             Set(manager, "viewCamera", cam);
+            Set(manager, "sun", sun);
             SetArray(manager, "themes", themes);
             var ramp = run.AddComponent<DifficultyRamp>();
             Set(ramp, "player", player);
@@ -824,10 +830,90 @@ namespace DeliveryDriver.EditorTools
             return (asphalt, sidewalk, curb);
         }
 
-        private static Material PbrMaterial(string name, string tex, Color tint, float smoothness, float normalStrength, string texDir = MainStreetTex, string res = "2k", string matDir = MainStreetMat)
+        /// <summary>
+        /// Road surface for Frostbite (Poly Haven snow_02) and Zero-G (ambientCG Metal063, darkened through the tint
+        /// and kept metallic so it mirrors the night sky). Main Street's asphalt is MainStreetMaterials. Null = greybox.
+        /// </summary>
+        private static Material RoadMaterial(int map) => map switch
         {
-            string diff = $"{texDir}/{tex}_diff_{res}.jpg", nor = $"{texDir}/{tex}_nor_gl_{res}.exr", rough = $"{texDir}/{tex}_rough_{res}.exr";
-            if (!File.Exists(diff) || !File.Exists(nor) || !File.Exists(rough))
+            // Cool, slightly dimmed snow so the white lane lines still read on it.
+            1 => PbrMaterial("Mat_Road_Frostbite", "snow_02", new Color(0.82f, 0.87f, 0.95f), 0.25f, 0.8f,
+                Root + "/Art/Textures/Frostbite", "2k", Root + "/Art/Materials/Frostbite"),
+            2 => PbrMaterial("Mat_Road_ZeroG", "Metal063", new Color(0.4f, 0.4f, 0.44f), 0.55f, 1f,
+                Root + "/Art/Textures/ZeroG", "2k", Root + "/Art/Materials/ZeroG", metallic: 0.85f),
+            _ => null,
+        };
+
+        // ------------------------------------------------------------------ HDRI skies
+        private const string SkyTex = Root + "/Art/Skies";
+        private const string SkyMat = Root + "/Art/Materials/Skies";
+        private static readonly string[] SkyNames = { "Sky_MainStreet", "Sky_Frostbite", "Sky_ZeroG" };
+
+        /// <summary>
+        /// Art/Skies/{name}.hdr (equirectangular, made by Tools/prepare_skies.py) imported as a 2048 HDR cubemap with
+        /// glossy-reflection mips, on a Skybox/Cubemap material in Art/Materials/Skies. Exposure / rotation are set only
+        /// when the material is first made, so Inspector tweaks are kept. Null if the .hdr is missing.
+        /// </summary>
+        private static Material SkyMaterial(string name)
+        {
+            string hdr = $"{SkyTex}/{name}.hdr";
+            if (!File.Exists(hdr)) { Debug.LogWarning($"[DevMapBuilder] {hdr} missing (flat sky colour)."); return null; }
+            var ti = (TextureImporter)AssetImporter.GetAtPath(hdr);
+            if (ti == null) { AssetDatabase.ImportAsset(hdr); ti = (TextureImporter)AssetImporter.GetAtPath(hdr); }
+            if (ti == null) return null;
+            var s = new TextureImporterSettings();
+            ti.ReadTextureSettings(s);
+            bool dirty = s.textureShape != TextureImporterShape.TextureCube || s.generateCubemap != TextureImporterGenerateCubemap.AutoCubemap
+                || s.cubemapConvolution != TextureImporterCubemapConvolution.Specular || !s.seamlessCubemap || !s.mipmapEnabled
+                || ti.maxTextureSize != 2048 || ti.textureCompression != TextureImporterCompression.CompressedHQ;
+            if (dirty)   // Cubemap convolution is slow: only reimport when something changed.
+            {
+                s.textureShape = TextureImporterShape.TextureCube;
+                s.generateCubemap = TextureImporterGenerateCubemap.AutoCubemap;
+                s.cubemapConvolution = TextureImporterCubemapConvolution.Specular;
+                s.seamlessCubemap = true;
+                s.mipmapEnabled = true;
+                ti.SetTextureSettings(s);
+                ti.maxTextureSize = 2048;
+                ti.textureCompression = TextureImporterCompression.CompressedHQ;   // BC6H on desktop.
+                ti.SaveAndReimport();
+            }
+            var cube = AssetDatabase.LoadAssetAtPath<Cubemap>(hdr);
+            if (cube == null) { Debug.LogWarning($"[DevMapBuilder] {hdr} did not import as a cubemap."); return null; }
+
+            Directory.CreateDirectory(SkyMat);
+            string path = $"{SkyMat}/Mat_{name}.mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null)
+            {
+                m = new Material(Shader.Find("Skybox/Cubemap"));
+                m.SetFloat("_Exposure", 1f);   // Exposure is baked into the .hdr.
+                m.SetFloat("_Rotation", 0f);   // The clear sky's sun already sits behind-right, where the Sun light comes from.
+                AssetDatabase.CreateAsset(m, path);
+            }
+            m.SetTexture("_Tex", cube);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        /// <summary>{dir}/{tex}_{map}_{res} with whichever of .exr / .jpg / .png exists, or null.</summary>
+        private static string FindMap(string dir, string tex, string map, string res)
+        {
+            foreach (var ext in new[] { "exr", "jpg", "png" })
+            {
+                string p = $"{dir}/{tex}_{map}_{res}.{ext}";
+                if (File.Exists(p)) return p;
+            }
+            return null;
+        }
+
+        /// <param name="metallic">0 = dielectric. Above 0: a {tex}_metal_{res} map is required and goes into the
+        /// Metallic/Smoothness map's red channel, scaled by this.</param>
+        private static Material PbrMaterial(string name, string tex, Color tint, float smoothness, float normalStrength, string texDir = MainStreetTex, string res = "2k", string matDir = MainStreetMat, float metallic = 0f)
+        {
+            string diff = FindMap(texDir, tex, "diff", res), nor = FindMap(texDir, tex, "nor_gl", res), rough = FindMap(texDir, tex, "rough", res);
+            string metal = metallic > 0f ? FindMap(texDir, tex, "metal", res) : null;
+            if (diff == null || nor == null || rough == null || (metallic > 0f && metal == null))
             {
                 Debug.LogWarning($"[DevMapBuilder] {name}: textures missing in {texDir} (keeping the greybox look).");
                 return null;
@@ -835,7 +921,8 @@ namespace DeliveryDriver.EditorTools
             ImportTexture(diff, srgb: true, normal: false, readable: false);
             ImportTexture(nor, srgb: false, normal: true, readable: false);
             ImportTexture(rough, srgb: false, normal: false, readable: true);
-            var (ms, meanSmooth) = SmoothnessMap(rough, $"{texDir}/{tex}_metallicSmoothness.png");
+            if (metal != null) ImportTexture(metal, srgb: false, normal: false, readable: true);
+            var (ms, meanSmooth) = SmoothnessMap(rough, $"{texDir}/{tex}_metallicSmoothness.png", metal, metallic);
 
             Directory.CreateDirectory(matDir);
             string path = $"{matDir}/{name}.mat";
@@ -874,8 +961,9 @@ namespace DeliveryDriver.EditorTools
             ti.SaveAndReimport();
         }
 
-        /// <summary>Roughness (EXR) -> RGBA PNG with metallic 0 and alpha = smoothness. Built once; returns it and its mean.</summary>
-        private static (Texture2D tex, float mean) SmoothnessMap(string roughPath, string outPath)
+        /// <summary>Roughness -> RGBA PNG with R = metalness x metalScale (0 without a metal map) and alpha = smoothness.
+        /// Built once (delete the PNG to rebuild); returns it and its mean smoothness.</summary>
+        private static (Texture2D tex, float mean) SmoothnessMap(string roughPath, string outPath, string metalPath = null, float metalScale = 0f)
         {
             var rough = AssetDatabase.LoadAssetAtPath<Texture2D>(roughPath);
             var px = rough.GetPixels();
@@ -884,9 +972,20 @@ namespace DeliveryDriver.EditorTools
             float mean = (float)(sum / Mathf.Max(1, px.Length));
             if (!File.Exists(outPath))
             {
+                Color[] metal = null;
+                if (metalPath != null)
+                {
+                    var mt = AssetDatabase.LoadAssetAtPath<Texture2D>(metalPath);
+                    if (mt != null && mt.width == rough.width && mt.height == rough.height) metal = mt.GetPixels();
+                    else Debug.LogWarning($"[DevMapBuilder] {metalPath}: missing or not the roughness map's size (metallic = 0).");
+                }
                 var outTex = new Texture2D(rough.width, rough.height, TextureFormat.RGBA32, false, true);
                 var o = new Color[px.Length];
-                for (int i = 0; i < px.Length; i++) o[i] = new Color(0f, 0f, 0f, 1f - Mathf.Clamp01(px[i].r));
+                for (int i = 0; i < px.Length; i++)
+                {
+                    float m = metal != null ? Mathf.Clamp01(metal[i].r * metalScale) : 0f;
+                    o[i] = new Color(m, m, m, 1f - Mathf.Clamp01(px[i].r));
+                }
                 outTex.SetPixels(o);
                 File.WriteAllBytes(outPath, outTex.EncodeToPNG());
                 Object.DestroyImmediate(outTex);
@@ -1013,6 +1112,43 @@ namespace DeliveryDriver.EditorTools
                 list[i].fogVersion = 2;
                 EditorUtility.SetDirty(list[i]);
             }
+            // HDRI skies. skyVersion 1 (once): fog = the sky's horizon colour (measured from the HDRI), and Frostbite
+            // (overcast: soft cool light, weak shadows) / Zero-G (night: dim moonlight) get their own ambient + sun.
+            // Main Street keeps the golden-hour sun and ambient. Later Inspector tweaks are kept.
+            for (int i = 0; i < list.Length; i++)
+            {
+                var t = list[i];
+                if (t == null) continue;
+                var sky = SkyMaterial(SkyNames[i]);
+                if (sky == null) continue;
+                if (t.skybox == null || t.skyVersion < 1) t.skybox = sky;
+                if (t.skyVersion < 1)
+                {
+                    t.fogMatchesSky = true;
+                    switch (i)
+                    {
+                        case 0:
+                            t.skyColor = new Color(0.70f, 0.72f, 0.78f);
+                            break;
+                        case 1:
+                            t.skyColor = new Color(0.84f, 0.87f, 0.91f);
+                            t.overrideAmbient = true;
+                            t.ambientSky = new Color(0.77f, 0.82f, 0.91f); t.ambientEquator = new Color(0.67f, 0.69f, 0.72f); t.ambientGround = new Color(0.48f, 0.5f, 0.53f);
+                            t.overrideSun = true;
+                            t.sunColor = new Color(0.86f, 0.9f, 1f); t.sunIntensity = 0.9f; t.sunShadowStrength = 0.4f;
+                            break;
+                        case 2:
+                            t.skyColor = new Color(0.45f, 0.47f, 0.52f);
+                            t.overrideAmbient = true;
+                            t.ambientSky = new Color(0.42f, 0.43f, 0.54f); t.ambientEquator = new Color(0.45f, 0.47f, 0.52f); t.ambientGround = new Color(0.29f, 0.32f, 0.33f);
+                            t.overrideSun = true;
+                            t.sunColor = new Color(0.62f, 0.72f, 1f); t.sunIntensity = 0.6f; t.sunShadowStrength = 0.75f;
+                            break;
+                    }
+                    t.skyVersion = 1;
+                }
+                EditorUtility.SetDirty(t);
+            }
             AssetDatabase.SaveAssets();
             return list;
         }
@@ -1069,6 +1205,8 @@ namespace DeliveryDriver.EditorTools
                 // Walkable geometry: muted so it never reads as a hazard colour.
                 "Ramp" => new Color(0.36f, 0.56f, 0.5f),        // sage teal: ramps / hills
                 "Platform" => new Color(0.45f, 0.42f, 0.62f),   // slate violet: raised platforms
+                "ParkedCar" => new Color(0.16f, 0.62f, 0.72f),  // teal: parked cars you run up onto and hop between (safe)
+                "Tyre" => new Color(0.07f, 0.07f, 0.08f),
                 // Obstacle archetypes (one shared material each, so pooled chunks batch):
                 "Low" => new Color(1f, 0.6f, 0.02f),            // ORANGE-YELLOW: jump over
                 "High" => new Color(0.05f, 0.8f, 1f),           // CYAN: slide under

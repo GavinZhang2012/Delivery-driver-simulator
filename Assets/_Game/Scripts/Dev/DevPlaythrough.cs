@@ -126,8 +126,9 @@ namespace DeliveryDriver.Dev
         {
             if (!driving || player.IsCrashed) return;
             if (gear == null) gear = player.GetComponent<MapAbilities>();
-            if (gear != null && gear.MapLaunches && !gear.GearOn) gear.SetGear(true);   // Press E: snowboard / rocket on.
             float speed = Mathf.Max(1f, player.ForwardSpeed);
+            // Press E when a kicker's lip is coming up inside the gear's window (snowboard 3 s, rocket 1 s).
+            if (gear != null && gear.GearReady && KickerLipAhead(player.transform.position.z, speed * 0.8f)) gear.SetGear(true);
             float front = player.transform.position.z + 0.4f;
             float look = Mathf.Max(60f, speed * 2.5f);   // Far enough to line up with a kicker before its ramp starts.
             float groundY = player.LastGroundY;
@@ -199,11 +200,23 @@ namespace DeliveryDriver.Dev
             }
         }
 
+        /// <summary>A kicker lip within `within` metres ahead.</summary>
+        private bool KickerLipAhead(float z, float within)
+        {
+            foreach (var seg in spawner.ActiveSegments)
+            {
+                if (seg.EndZ < z || seg.StartZ > z + within + 10f) continue;
+                foreach (var k in seg.GetComponentsInChildren<SnowboardRamp>())
+                    if (k.LipZ > z && k.LipZ - z <= within) return true;
+            }
+            return false;
+        }
+
         /// <summary>Nearest lane with a kicker still ahead (or under us) that launches over / onto this obstacle.</summary>
         private int KickerLane(Bounds target, float front)
         {
             var ab = player.GetComponent<MapAbilities>();
-            if (ab == null || !ab.CanLaunch) return int.MinValue;
+            if (ab == null || !ab.MapLaunches) return int.MinValue;
             int best = int.MinValue;
             foreach (var seg in spawner.ActiveSegments)
                 foreach (var k in seg.GetComponentsInChildren<SnowboardRamp>())
