@@ -16,7 +16,7 @@ MonoBehaviour:
   displayName: Frostbite Boulevard
   subtitle: Perma-Waxed
   mechanicName: Slippery Momentum
-  mechanicDescription: 'You''re on a snowboard the whole way: slippery steering, and the white kickers launch you over ice walls and onto truck roofs.'
+  mechanicDescription: 'Slippery steering. Press E for 3 s on the snowboard (then 3 s cooldown): the white kickers launch you over ice walls and onto truck roofs.'
   unlockedByDefault: 0
   unlockCost: 500
   movement:
@@ -54,20 +54,29 @@ MonoBehaviour:
   - {fileID: 4251299500325374136, guid: 0f8602c0b9bb2d841a371ba894204a14, type: 3}
   - {fileID: 887644989697147391, guid: 34874c4764d904f4f95c391fb70e01b3, type: 3}
   - {fileID: 5098775249446083936, guid: 4ed676a1d0cad214fae103ab57853e41, type: 3}
+  - {fileID: 5120924039706014261, guid: e70c8a9800467264ca813aa973c7f6d4, type: 3}
+  - {fileID: 4675794275943072497, guid: 401a83ff17920fd4182190343d6c1fc1, type: 3}
+  - {fileID: 2594789151152156, guid: f73acb61e91c12b4aac921f489ff5433, type: 3}
+  - {fileID: 1480431621967251713, guid: edacf34651950e6468a216032069ecb7, type: 3}
+  - {fileID: 5019023471279254404, guid: edb852b1f03390e4fb1c5bff9f9c17e7, type: 3}
+  - {fileID: 1214800492569125170, guid: 6e33804847b23ec4380edd7dadd5c98e, type: 3}
   introChunks:
   - {fileID: 1815602634123055278, guid: f554ad50b849caf4d9bd7fb2bffb569a, type: 3}
   - {fileID: 9036509302509545808, guid: 91e58261a5ef71943bdefb1779bee960, type: 3}
   - {fileID: 2191872348113446364, guid: 610810f96fd47b943a4cee1b8e5ca4f5, type: 3}
-  minReactionTime: 0
-  postActionRecoveryTime: 0
+  - {fileID: 6166358127676928608, guid: d510833e5930f05489c7301ab961ffca, type: 3}
+  - {fileID: 2893001609360136960, guid: f246d288b0c648049ba6659853863d13, type: 3}
+  - {fileID: 6299165456525902774, guid: d097752c216c2ee41b751695baad1ffd, type: 3}
+  minReactionTime: 1
+  postActionRecoveryTime: 1.2
   speedRampRate: 0
   maxForwardSpeed: 0
   minReactionTimeFloor: 0
   obstacleDensityRamp: 0
   groundColor: {r: 0.78, g: 0.9, b: 0.97, a: 1}
   laneLineColor: {r: 0.35, g: 0.6, b: 0.85, a: 1}
-  skyColor: {r: 0.82, g: 0.9, b: 0.97, a: 1}
-  roadMaterial: {fileID: 0}
+  skyColor: {r: 0.84, g: 0.87, b: 0.91, a: 1}
+  roadMaterial: {fileID: 2100000, guid: f60aacb488581e2479d3d3d5b118160a, type: 2}
   sidewalkMaterial: {fileID: 0}
   curbMaterial: {fileID: 0}
   roadTileMetres: 4
@@ -76,3 +85,13 @@ MonoBehaviour:
   fogColor: {r: 0.9, g: 0.95, b: 1, a: 1}
   fogDensity: 0.012
   fogVersion: 2
+  skybox: {fileID: 2100000, guid: 501d05bd96b49ea4b82d20876272e87d, type: 2}
+  overrideAmbient: 1
+  ambientSky: {r: 0.77, g: 0.82, b: 0.91, a: 1}
+  ambientEquator: {r: 0.67, g: 0.69, b: 0.72, a: 1}
+  ambientGround: {r: 0.48, g: 0.5, b: 0.53, a: 1}
+  overrideSun: 1
+  sunColor: {r: 0.86, g: 0.9, b: 1, a: 1}
+  sunIntensity: 0.9
+  sunShadowStrength: 0.4
+  skyVersion: 1

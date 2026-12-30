@@ -330,6 +330,15 @@ namespace DeliveryDriver.Track
                     targetRows.Add(face.center.z);
                     continue;
                 }
+                if (o is MovingHazard hop && hop.Hoppable)
+                {
+                    // Low oncoming car: a jump (onto its roof) anywhere along its drive. The earliest you can meet it
+                    // is where it stops, so the row starts there and runs back to where it set off.
+                    var sweepJ = b;
+                    sweepJ.Encapsulate(new Vector3(b.center.x, b.center.y, b.min.z - hop.Travel));
+                    pieces.Add((sweepJ, LaneClear.Jump));
+                    continue;
+                }
                 if (o is MovingHazard mh)
                 {
                     // Oncoming: its lane is closed for everything it will sweep, and where it stops is a row.

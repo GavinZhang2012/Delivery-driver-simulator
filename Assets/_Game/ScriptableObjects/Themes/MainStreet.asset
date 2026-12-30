@@ -45,9 +45,24 @@ MonoBehaviour:
   - {fileID: 8620945208851156903, guid: 04f5c760d32147a4aae7f7e6bf6e25f1, type: 3}
   - {fileID: 7554212109333980049, guid: a284f4dd65df07c498d8f75383f4e849, type: 3}
   - {fileID: 5354527456503147929, guid: 07221bbfd27dcfa42a2269eadf8e6d7e, type: 3}
+  - {fileID: 5120924039706014261, guid: e70c8a9800467264ca813aa973c7f6d4, type: 3}
+  - {fileID: 2271216435943306221, guid: 467941cedbb3df748bd3a60379e070d2, type: 3}
+  - {fileID: 76652343233154262, guid: 943f6e7d210e1334da7f97bfddfbc7a9, type: 3}
+  - {fileID: 4675794275943072497, guid: 401a83ff17920fd4182190343d6c1fc1, type: 3}
+  - {fileID: 2594789151152156, guid: f73acb61e91c12b4aac921f489ff5433, type: 3}
+  - {fileID: 4115966079879719982, guid: 9c1d040b0f9ce9a4b81d8ade26ec38e4, type: 3}
+  - {fileID: 1480431621967251713, guid: edacf34651950e6468a216032069ecb7, type: 3}
+  - {fileID: 1214800492569125170, guid: 6e33804847b23ec4380edd7dadd5c98e, type: 3}
+  - {fileID: 3906812666344508420, guid: 1ad26ea8ed0702a44b696d7ab3721f99, type: 3}
+  - {fileID: 2649043766960525533, guid: f4f6348f20248cb4bb7510307f83bde7, type: 3}
+  - {fileID: 6865112873732261672, guid: cfdf5af4533da494a90957bf0e8c23b1, type: 3}
+  - {fileID: 5019023471279254404, guid: edb852b1f03390e4fb1c5bff9f9c17e7, type: 3}
   introChunks:
   - {fileID: 5499470160780175098, guid: 35c03b4b1d7a7f147afee383e0b4b10c, type: 3}
   - {fileID: 2589829664279641123, guid: a2967ce1a3061c642af10024c702eb70, type: 3}
+  - {fileID: 8131082958605816775, guid: c82e06a056709604ab0fc226bb1b65aa, type: 3}
+  - {fileID: 8219907419049595704, guid: 4efd44357f6fbe747a64382e3d85b15e, type: 3}
+  - {fileID: 1305972395428720920, guid: c82dca1f6a1d919458ac5a82af7496d3, type: 3}
   minReactionTime: 0
   postActionRecoveryTime: 0
   speedRampRate: 0
@@ -56,7 +71,7 @@ MonoBehaviour:
   obstacleDensityRamp: 0
   groundColor: {r: 0.27, g: 0.27, b: 0.3, a: 1}
   laneLineColor: {r: 1, g: 0.92, b: 0.6, a: 1}
-  skyColor: {r: 0.58, g: 0.74, b: 0.92, a: 1}
+  skyColor: {r: 0.7, g: 0.72, b: 0.78, a: 1}
   roadMaterial: {fileID: 2100000, guid: b70601760a231834dafa0d8719ca052d, type: 2}
   sidewalkMaterial: {fileID: 2100000, guid: 1c53d210117c1294bb402753e207f6ba, type: 2}
   curbMaterial: {fileID: 2100000, guid: e73e749bb81deaa4cb3e4ff111479421, type: 2}
@@ -66,3 +81,13 @@ MonoBehaviour:
   fogColor: {r: 0.7, g: 0.8, b: 0.92, a: 1}
   fogDensity: 0.0096
   fogVersion: 2
+  skybox: {fileID: 2100000, guid: 605a569c12f06f849ac7dd9c328bf7ca, type: 2}
+  overrideAmbient: 0
+  ambientSky: {r: 0.62, g: 0.68, b: 0.8, a: 1}
+  ambientEquator: {r: 0.6, g: 0.52, b: 0.46, a: 1}
+  ambientGround: {r: 0.28, g: 0.25, b: 0.23, a: 1}
+  overrideSun: 0
+  sunColor: {r: 1, g: 1, b: 1, a: 1}
+  sunIntensity: 1
+  sunShadowStrength: 0.85
+  skyVersion: 1

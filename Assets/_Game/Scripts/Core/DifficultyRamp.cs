@@ -35,13 +35,15 @@ namespace DeliveryDriver.Core
 
         [Header("Reaction Time")]
         [Tooltip("minReactionTime tightens toward this as speed approaches the cap (seconds). Never tighter.")]
-        [SerializeField, Min(0.05f)] private float minReactionTimeFloor = 0.55f;
+        [SerializeField, Min(0.05f)] private float minReactionTimeFloor = 0.45f;
 
         [Header("Obstacle Density")]
+        [Tooltip("Chance a breather chunk (no obstacles) is swapped for one with obstacles from the very start of a run.")]
+        [SerializeField, Range(0f, 1f)] private float obstacleDensityBase = 0.5f;
         [Tooltip("Extra chance per 100 m that a breather chunk is swapped for one with obstacles.")]
         [SerializeField, Min(0f)] private float obstacleDensityRamp = 0.015f;
         [Tooltip("The swap chance never goes above this.")]
-        [SerializeField, Range(0f, 1f)] private float obstacleDensityCap = 0.45f;
+        [SerializeField, Range(0f, 1f)] private float obstacleDensityCap = 0.85f;
 
         private TrackTheme theme;
         private float distanceOffset, lastDistance, currentSpeed;
@@ -60,7 +62,7 @@ namespace DeliveryDriver.Core
         public float Difficulty01 => player == null ? 0f : Mathf.InverseLerp(player.StartSpeed, MaxForwardSpeed, currentSpeed);
         /// <summary>Base speed / start speed (1.0 at the start of a run).</summary>
         public float SpeedMultiplier => player != null && player.StartSpeed > 0f ? currentSpeed / player.StartSpeed : 1f;
-        public float ObstacleDensityBias => Mathf.Min(obstacleDensityCap, ObstacleDensityRamp * RampDistance / 100f);
+        public float ObstacleDensityBias => Mathf.Min(obstacleDensityCap, obstacleDensityBase + ObstacleDensityRamp * RampDistance / 100f);
 
         public float TargetSpeedAt(float distance)
         {

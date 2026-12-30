@@ -16,7 +16,7 @@ MonoBehaviour:
   displayName: Zero-G Strip Mall
   subtitle: Orbit & Overcharge
   mechanicName: High-Float Leap
-  mechanicDescription: 'Rocket strapped on the whole way: really fast, floaty jumps, and the white pads launch you over force fields.'
+  mechanicDescription: 'Floaty jumps. Like the punch, the rocket is for one thing: press E just before a white pad to fire over the force field.'
   unlockedByDefault: 0
   unlockCost: 1000
   movement:
@@ -42,20 +42,29 @@ MonoBehaviour:
   - {fileID: 5623287161129578699, guid: ef7035ceea793b24da47f796c90b9f11, type: 3}
   - {fileID: 4379278105683355705, guid: c80dc47e8608c65409922c2dc2bfd727, type: 3}
   - {fileID: 1872872364824052465, guid: eff1c2bcc93dc6f42a7ada087cac3a00, type: 3}
+  - {fileID: 2271216435943306221, guid: 467941cedbb3df748bd3a60379e070d2, type: 3}
+  - {fileID: 76652343233154262, guid: 943f6e7d210e1334da7f97bfddfbc7a9, type: 3}
+  - {fileID: 2594789151152156, guid: f73acb61e91c12b4aac921f489ff5433, type: 3}
+  - {fileID: 4115966079879719982, guid: 9c1d040b0f9ce9a4b81d8ade26ec38e4, type: 3}
+  - {fileID: 2649043766960525533, guid: f4f6348f20248cb4bb7510307f83bde7, type: 3}
+  - {fileID: 6865112873732261672, guid: cfdf5af4533da494a90957bf0e8c23b1, type: 3}
+  - {fileID: 3906812666344508420, guid: 1ad26ea8ed0702a44b696d7ab3721f99, type: 3}
   introChunks:
   - {fileID: 5441123494749432389, guid: 0c40f70e13af43941bce5e62940f9d2a, type: 3}
   - {fileID: 1494203629446087718, guid: 051f4f67960e5604ca3c3b1ed43ea161, type: 3}
   - {fileID: 865508399079378803, guid: e1be3186f4a0f724c918fb503c5a1117, type: 3}
+  - {fileID: 6421995127195919145, guid: 47cb28cb65717e34a9bed9a211eef29c, type: 3}
+  - {fileID: 4347393240438262609, guid: 1a88181a398a6c446ad815df19562a44, type: 3}
   minReactionTime: 0
   postActionRecoveryTime: 0
   speedRampRate: 0
-  maxForwardSpeed: 24
+  maxForwardSpeed: 22
   minReactionTimeFloor: 0
   obstacleDensityRamp: 0
   groundColor: {r: 0.35, g: 0.3, b: 0.45, a: 1}
   laneLineColor: {r: 0.4, g: 1, b: 0.9, a: 1}
-  skyColor: {r: 0.04, g: 0.03, b: 0.1, a: 1}
-  roadMaterial: {fileID: 0}
+  skyColor: {r: 0.45, g: 0.47, b: 0.52, a: 1}
+  roadMaterial: {fileID: 2100000, guid: 93e18fd6e0832b543a15084eb5b0ff79, type: 2}
   sidewalkMaterial: {fileID: 0}
   curbMaterial: {fileID: 0}
   roadTileMetres: 4
@@ -64,3 +73,13 @@ MonoBehaviour:
   fogColor: {r: 0.08, g: 0.05, b: 0.18, a: 1}
   fogDensity: 0.0096
   fogVersion: 2
+  skybox: {fileID: 2100000, guid: 2ba726f79ca471c459c1ccc7a6a851a7, type: 2}
+  overrideAmbient: 1
+  ambientSky: {r: 0.42, g: 0.43, b: 0.54, a: 1}
+  ambientEquator: {r: 0.45, g: 0.47, b: 0.52, a: 1}
+  ambientGround: {r: 0.29, g: 0.32, b: 0.33, a: 1}
+  overrideSun: 1
+  sunColor: {r: 0.62, g: 0.72, b: 1, a: 1}
+  sunIntensity: 0.6
+  sunShadowStrength: 0.75
+  skyVersion: 1

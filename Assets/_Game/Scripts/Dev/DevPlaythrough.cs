@@ -19,7 +19,7 @@ namespace DeliveryDriver.Dev
     {
         private enum Kind { Low, High, Block, Breakable, Kicker }
 
-        private struct Info { public Bounds b; public Kind kind; public int lane; }   // lane AllLanes = full width
+        private struct Info { public Bounds b; public Kind kind; public int lane; public float closing; }   // lane AllLanes = full width; closing = its speed toward us
 
         private const int AllLanes = 99;
 
@@ -142,9 +142,10 @@ namespace DeliveryDriver.Dev
                     if (!o.isActiveAndEnabled) continue;
                     var col = o.GetComponent<Collider>();
                     if (!col.enabled) continue;
-                    Bounds b = o is MovingHazard mh ? mh.SweepBounds : col.bounds;   // Oncoming: avoid its whole path.
+                    bool hop = o is MovingHazard hm && hm.Hoppable;
+                    Bounds b = o is MovingHazard mh && !hop ? mh.SweepBounds : col.bounds;   // Oncoming: avoid its whole path (hop cars: jump onto them where they are).
                     if (b.max.z < front - 0.8f || b.min.z - front > look) continue;
-                    ahead.Add(new Info { b = b, kind = Classify(o, b, groundY), lane = LaneOf(b) });
+                    ahead.Add(new Info { b = b, kind = Classify(o, b, groundY), lane = LaneOf(b), closing = hop && ((MovingHazard)o).IsDriving ? ((MovingHazard)o).DriveSpeed : 0f });
                 }
             }
 
@@ -179,7 +180,7 @@ namespace DeliveryDriver.Dev
                     else if (player.IsGrounded && dist < speed * 0.2f + 0.6f) player.RequestJump();   // Climb onto it (low enough on Zero-G).
                     break;
                 case Kind.Low:
-                    if (player.IsGrounded && dist < speed * 0.2f + 0.6f) player.RequestJump();
+                    if (player.IsGrounded && dist < (speed + th.closing) * 0.2f + 0.6f) player.RequestJump();   // Hop cars close in faster.
                     break;
                 case Kind.High:
                     if (!player.IsGrounded && dist < speed * 0.45f + 1f) player.RequestSlide();        // fast-fall under it

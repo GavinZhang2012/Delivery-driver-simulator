@@ -1,4 +1,4 @@
-# Delivery Driver (working title)
+# Delivery Driver Simulator
 
 A satirical 3-lane endless runner in Unity 6000.7.1f1 with URP. You play a dead-serious courier carrying one package through absurd delivery zones.
 
@@ -85,11 +85,11 @@ The shop shows each upgrade's level, what it gives and the next price; Buy is gr
 `DifficultyRamp` (on DevRun) replaces the old time-based speed curve:
 
 - **Speed:** base speed = start speed (12) + **Speed Ramp Rate** (0.15 m/s per 100 m), capped at **Max Forward Speed** (24). So it's 15 m/s at 2 km, 18 at 4 km, and hits the cap at 8 km. Changes are smoothed (Max Speed Change Per Second), so switching maps or skipping in the Stage Tester never jolts.
-- **Reaction time:** the spawner's Min Reaction Time tightens from 0.7 s toward **Min Reaction Time Floor** (0.55 s) as speed approaches the cap, and never goes below the floor. The post-action recovery time (0.9 s) isn't tightened. Frostbite overrides them (0.9 s / 1.1 s) because lane changes take 1.9x as long on ice.
+- **Reaction time:** the spawner's Min Reaction Time tightens from 0.55 s toward **Min Reaction Time Floor** (0.45 s) as speed approaches the cap, and never goes below the floor. The post-action recovery time (0.75 s) isn't tightened. Frostbite overrides them (0.75 s / 0.95 s) because lane changes take 1.9x as long on ice.
 - **Obstacle density:** each 100 m adds **Obstacle Density Ramp** (1.5%) to the chance that a breather chunk (no obstacles) is swapped for a chunk of the same difficulty with obstacles, up to **Obstacle Density Cap** (45%).
 - **Per map:** TrackTheme > Difficulty Ramp overrides the rate, cap, floor and density ramp (0 = use DifficultyRamp's value).
 - **Power-ups:** it only sets `PlayerController.BaseSpeedOverride`. Espresso still multiplies on top (1.4× the *current* ramped speed) and eases back to the current ramped speed, not the start speed.
-- **Reset:** everything comes from run distance, so Retry Shift (which reloads the scene) starts at 12 m/s and 0.7 s again. Untick Ramp Enabled to fall back to the old time curve.
+- **Reset:** everything comes from run distance, so Retry Shift (which reloads the scene) starts at 12 m/s and 0.55 s again. Untick Ramp Enabled to fall back to the old time curve.
 
 Chunk difficulty tiers still come from the SegmentSpawner (Medium from 400 m, Hard from 1200 m).
 
@@ -186,13 +186,13 @@ blender -b --factory-startup --python Tools/split_buildings.py -- <scene.glb> As
 
 ## HDRI skies
 
-- Each map has its own sky (TrackTheme > **Sky & Light > Skybox**): Main Street = `kloofendal_48d_partly_cloudy_puresky`, Frostbite = `kloofendal_overcast_puresky`, Zero-G = `NightSkyHDRI009`. `Tools/prepare_skies.py` (Blender 5.3, headless) turns the source EXRs into `Art/Skies/Sky_<Map>.hdr` (51 MB for all three instead of 175 MB). It bakes in an exposure (night sky x4, it was about 25x darker than the day skies) and clamps pixels brighter than 40 (the clear sky's sun peaked at about 75,000, which would blow out bloom and glossy reflections; the Sun light is the real sun):
+- Each map has its own sky (TrackTheme > **Sky & Light > Skybox**): Main Street = `kloofendal_48d_partly_cloudy_puresky`, Frostbite = `kloofendal_overcast_puresky`, Zero-G = `NightSkyHDRI009`. `Tools/prepare_skies.py` (Blender 5.3, headless) turns the source EXRs into `Art/Skies/Sky_<Map>.exr` (half-float EXR: Blender's .hdr writer applied its display curve and flattened the sky) (62 MB for all three instead of 175 MB). It bakes in an exposure (night sky x4, it was about 25x darker than the day skies) and clamps pixels brighter than 40 (the clear sky's sun peaked at about 75,000, which would blow out bloom and glossy reflections; the Sun light is the real sun):
 
 ```
 blender -b --factory-startup --python Tools/prepare_skies.py -- Assets/_Game/Art/Skies <partly_cloudy.exr> <overcast.exr> <night.exr>
 ```
 
-- Unity imports each `.hdr` as a 2048 HDR cubemap with glossy-reflection mips (BC6H), on a `Skybox/Cubemap` material in `Art/Materials/Skies` (tweak Exposure / Rotation / Tint there; the builder keeps your changes). Rotation is 0: the clear sky's sun already sits behind-right, within 2° of where the Sun light comes from.
+- Unity imports each `.exr` as a 2048 HDR cubemap with glossy-reflection mips (BC6H), on a `Skybox/Cubemap` material in `Art/Materials/Skies` (tweak Exposure / Rotation / Tint there; the builder keeps your changes). Rotation is 0: the clear sky's sun already sits behind-right, within 2° of where the Sun light comes from.
 - **Per map** (`DevRunManager` swaps them on every map switch): skybox, glossy reflections (the sky's cubemap, so the metal road mirrors the stars), fog colour (each sky's measured horizon colour), and for Frostbite / Zero-G their own ambient and Sun colour / strength (**Override Ambient**, **Override Sun**). Frostbite is overcast: cool, soft light (0.9) with faint shadows. Zero-G is night: dim blue moonlight (0.6). Main Street keeps the golden-hour Sun and ambient. The Sun's direction never changes.
 
 ## Fog and shadows
@@ -221,6 +221,7 @@ blender -b --factory-startup --python Tools/prepare_skies.py -- Assets/_Game/Art
 | two stacked brown boxes | double package (each worth 2×) |
 | yellow ? box | Priority Mystery Parcel (random power-up) |
 | teal parked car | walkable: run up onto it and hop roof to roof (never a crash) |
+| taxi-yellow car driving at you | jump ONTO its roof and ride it (its bumper is deadly) |
 | house, normal colours | doesn't need a package (scenery) |
 | house with gold stoop and windows | waiting for one of your packages (pass it in any lane) |
 | orange / cyan / indigo gates | Choice Tunnel to Main Street / Frostbite / Zero-G |
@@ -246,7 +247,7 @@ Layers: 8 Ground, 9 Obstacle, 10 Player, 11 Pickup.
 The `SegmentSpawner` makes sure consecutive obstacle rows are never closer than the player can react to (SegmentSpawner > Reaction Spacing):
 
 - **Rows:** each chunk's obstacles are grouped into rows. Obstacles within Row Merge Gap (3 m) along Z count as one row, so a staggered formation is one row. Each lane of a row is open, jump, slide, punch or dodge. Long lane walls like the parked truck block their lane alongside rows instead of being rows themselves. Gated punch walls always count, so spacing doesn't depend on the map.
-- **Rule:** the gap from one row's far edge to the next row's near edge must be at least `forwardSpeed × Min Reaction Time` (0.7 s). After a row with **no open lane** (a forced jump, slide or punch), it must be at least `forwardSpeed × Post Action Recovery Time` (0.9 s). The exception: if the next row has an open lane in a lane where the previous row could be jumped or slid, the normal 0.7 s applies.
+- **Rule:** the gap from one row's far edge to the next row's near edge must be at least `forwardSpeed × Min Reaction Time` (0.55 s). After a row with **no open lane** (a forced jump, slide or punch), it must be at least `forwardSpeed × Post Action Recovery Time` (0.75 s). The exception: if the next row has an open lane in a lane where the previous row could be jumped or slid, the normal 0.55 s applies.
 - **Clamp:** when a chunk is laid (at the current speed), any row that's too close, including the first row against the previous chunk's last row, is pushed to `lastRowZ + required spacing`. The extra road goes in the gap before it, or in the chunk's flat entrance for its first row. Obstacles, houses, packages and ? boxes move with it; road, curbs, ramps, platforms and the truck stretch so everything stays connected. Which lanes are blocked, and how, never changes.
 - **Per map:** TrackTheme > Obstacle Row Spacing overrides both times (0 = use the spawner's).
 - **Effect on the current chunks:** at 18 m/s about 1 row pair in 4 needed pushing; at 30 m/s, the Gauntlet grows from 40 to about 53 m and the Truck to about 51 m. The `-ddtest` bot measures every row pair at both speeds.
@@ -279,7 +280,7 @@ Each map has its own gear (TrackTheme > Movement > Abilities), and the levels ar
 |---|---|---|
 | Main Street | **Punch** (E / F / click) | Breaks the green full-width barriers. The map also has **cars**: big magenta boxes that drive at you (`Car` = MovingHazard, 10 m/s) |
 | Frostbite | **Snowboard** (E: **3 s**, then **3 s cooldown**) | x1.2 speed while it's on. Leaving the lip of a **snow-white kicker** (`SnowboardRamp`) launches you. **Violet ice walls** (`KickerObstacle`) can only be cleared off the kicker in front of them (lanes without one are closed), and **violet trucks** can only be landed on off their kicker (ride the roof for the packages, or dodge the truck). Press E shortly before the kicker |
-| Zero-G | **Rocket** (E: a **1 s** burst, 1 s cooldown) | Like the punch: only for one thing. Press E just before a white **launch pad** and it fires you over the **violet force field**. No speed boost (the map tops out at 22 m/s) |
+| Zero-G | **Rocket** (E: a **2 s** burst, 1 s cooldown) | Like the punch: only for one thing. Press E just before a white **launch pad** and it fires you over the **violet force field**. No speed boost (the map tops out at 22 m/s) |
 
 Every run opens with **2 intro chunks picked at random** from the map's list (TrackTheme > Intro Chunks; SegmentSpawner > Intro Length), also when you switch maps, so no two starts are the same. Main Street: roadblocks + punch wall, a jump / slide / dodge run, a car-hop opener, an easy warm-up. Frostbite: kicker over an ice wall, an obstacle run, a kicker onto a truck, snowed-in cars, an easy warm-up. Zero-G: pad over a force field, an obstacle run, hops and a pad, floaty car hops.
 
@@ -349,3 +350,46 @@ The play build is at `Builds/Windows/DeliveryDriver.exe`.
 - The ragdoll is one rigid box with a spin, not a jointed ragdoll yet.
 - Power-up visuals are greybox: speed lines, a wire-frame bubble, a horseshoe magnet, a box drone, and a "2x TIPS" sign.
 - The player-facing UI is greybox uGUI (flat boxes, LiberationSans). Only the dev stats box still uses OnGUI.
+
+## Menus
+
+- **Title:** DELIVERY DRIVER / SIMULATOR, best Tips and Distance, Start Shift, and a row of **How to Play**, **Upgrades / Shop**, **Settings**, **Clock Out**. The controls line says what E does on each map.
+- **How to Play** (`HowToPlayPanel`): the job, controls, reading the obstacle colours, each map's gear and its timer, parked cars, and power-ups. The text is the `Left` / `Right` strings in `HowToPlayPanel.cs`.
+- **Tip Shop:** six upgrades. New: **Snowboard Wax** (+0.5 s snowboard time per level, 4 levels: $15 / 30 / 50 / 80) and **Quick Recharge** (-0.5 s snowboard / rocket cooldown per level, 3 levels: $30 / 60 / 100, never below 0.25 s). They apply as soon as you buy them.
+- **Settings:** the controls legend explains E per map.
+
+## Seeing what's coming
+
+- **Chase camera** (`ChaseCamera`): 5 m up, 7.8 m behind, looking 14 m ahead (was 3.6 / 7.2 / 9). Looking down over the obstacles means the row behind a block shows up long before you reach the block. Over a 2.2 m block 10 m ahead you can now see the road from 14 m behind it; before, a 3 m block could hide up to ~85 m.
+- **Lower obstacles:** red blocks 3 m → 2.2 m, duck signs now span 1.1-2.3 m (were 1.1-4.0), punch walls 5 m → 2.6 m. All still can't be jumped on foot (jump peak 1.7 m). Kicker walls stay 4.5 m (you fly over them).
+
+## Oncoming traffic you jump onto (hop cars)
+
+Taxi-yellow **hop cars** (`HopCar` / `Convoy` in DevMapBuilder.Maps.cs; `MovingHazard` with **Hoppable** on) are low cars (roof 1.15 m) driving at you at 6-10 m/s. Run into the bumper and your shift is over; jump and you land on the roof and ride it. A **convoy** (1 m between bumpers) sets off together, so its roofs form one moving road; bigger gaps mean jumping roof to roof. Packages hang 2.6 m up over where the cars stop, so only roof riders and jumpers get them. The row analysis treats a hop car's whole drive as a jump (its lane stays open), and the `-ddplay` bot jumps onto them using the closing speed.
+
+| Chunk | Idea | Maps |
+|---|---|---|
+| Easy_TaxiRank | one taxi per lane, staggered | Main Street, Zero-G |
+| Easy_HopCar | blocks either side, taxi down the middle | Main Street, Frostbite |
+| Medium_HopConvoy | 3-car convoy in the middle, a magenta car and a van filling the side lanes: ride the roofs | all |
+| Medium_ParkAndRide | up a parked car, straight onto an oncoming convoy, side lanes driving at you | Main Street, Zero-G |
+| Medium_StraightTraffic | taxis down the middle, hurdles beside (no steering, for the ice) | Main Street, Frostbite |
+| Hard_RoofRelay | three 2-car convoys, one per lane, set off together in a staircase: relay across | Main Street, Zero-G |
+| Hard_Stampede | six taxis at different speeds in every lane, a parked car to launch from | Main Street, Zero-G |
+
+Every map also has a traffic opener in its intro list (Intro_MainStreetTraffic, Intro_FrostbiteTraffic, Intro_ZeroGTraffic).
+
+## Density (keeping it busy)
+
+- **Reaction spacing** is back down to 0.55 s (0.75 s on Frostbite) now that the higher camera shows what's behind each row.
+- **Difficulty phases come sooner:** Medium chunks from 150 m (was 400), Hard from 500 m (was 1200). Weights: 30/70/0 then 10/45/45.
+- **Fewer empty chunks:** a breather (no obstacles) is swapped for a real chunk 50% of the time from the start, rising to 85% (`DifficultyRamp.obstacleDensityBase` / `Cap`).
+- **FillGaps** (DevMapBuilder.Patterns.cs) runs on every chunk at build time: any stretch of 14 m or more with nothing in any lane gets a single-lane hurdle or duck sign in the middle, repeated until no long gap is left. It skips breathers, kicker/ramp chunks and the Choice Tunnel, and only uses hurdles in chunks with parked cars, platforms or hop cars (a duck sign could catch you mid-air).
+
+## Sky remap (clear top only)
+
+The "puresky" HDRIs are blurry below the horizon and hazy just above it, which is all the chase camera (looking ~17 deg down) would see. `Tools/prepare_skies.py` now keeps only the clear part: source elevations from CLEAR_FROM (Main Street 8 deg, Frostbite 5, Zero-G 0) up to the zenith are stretched over output -15..90 deg, and mirrored below -15 deg (never in view). Main Street's sun ends up at about 38 deg (was 50; the scene's directional light is at 18). Fog colours follow the new horizon (TrackTheme skyVersion 2).
+
+## Sidewalks
+
+Each side is a 0.35 m textured slab (top at CurbHeight 0.14, as before) on a plain concrete `SidewalkBase` that reaches 3 m below the road, from the road edge out to x 20 (was 13: deep buildings could overhang). The base carries the only sidewalk collider (Ground layer), sized up through the slab so its top is flush with the walking surface. Both stretch with the chunk like the road.

@@ -171,6 +171,65 @@ namespace DeliveryDriver.EditorTools
         /// existing package / ? spot. Sits on whatever ground is there (road, ramp, platform).
         /// The DeliveryDirector still decides how many are switched on per chunk.
         /// </summary>
+        /// <summary>
+        /// Keeps every chunk busy: wherever the authored layout leaves 14 m or more of road with nothing in ANY lane
+        /// (no obstacle, hazard path, ramp, platform or parked car), one single-lane hurdle (or duck sign) goes in
+        /// the middle of it, repeated until no gap that long is left. A single-lane jump / slide is always passable,
+        /// so the chunk stays fair; the spawner's reaction spacing still pushes rows apart at speed.
+        /// Skipped for breathers (no obstacles at all), kicker chunks (nothing may sit between a kicker and its wall)
+        /// and the Choice Tunnel. Chunks with anything you ride up on only get hurdles: a duck sign could catch
+        /// you in the air.
+        /// </summary>
+        private static void FillGaps(Chunk c)
+        {
+            var obstacles = c.Obstacles.GetComponentsInChildren<Obstacle>(true);
+            if (obstacles.Length == 0) return;
+            if (c.Root.GetComponentInChildren<SnowboardRamp>(true) != null || c.Root.GetComponentInChildren<KickerObstacle>(true) != null) return;
+            Physics.SyncTransforms();
+
+            var spans = new List<Vector2>();
+            bool elevated = false;
+            foreach (var o in obstacles)
+            {
+                var col = o.GetComponent<Collider>();
+                if (col == null) continue;
+                var b = col.bounds;
+                float a = b.min.z;
+                if (o is MovingHazard mh) { a -= mh.Travel; if (mh.Hoppable) elevated = true; }
+                spans.Add(new Vector2(a, b.max.z));
+            }
+            foreach (var col in c.Geometry.GetComponentsInChildren<Collider>(true))
+            {
+                if (col.isTrigger || col.gameObject.layer != groundLayer) continue;
+                var b = col.bounds;
+                if (b.max.y < 0.2f || b.size.z > ChunkLength - 1f) continue;   // Road / curbs.
+                spans.Add(new Vector2(b.min.z, b.max.z));
+                elevated = true;
+            }
+
+            const float MinGap = 14f, From = TrackSegment.FlatZone + 2f, To = ChunkLength - TrackSegment.FlatZone - 2f;
+            int seed = c.Name.GetHashCode();
+            for (int guard = 0; guard < 8; guard++)
+            {
+                spans.Sort((p, q) => p.x.CompareTo(q.x));
+                float cursor = From, bestA = 0f, bestLen = 0f;
+                foreach (var s in spans)
+                {
+                    if (s.y < cursor) continue;
+                    if (s.x > cursor && s.x - cursor > bestLen) { bestLen = s.x - cursor; bestA = cursor; }
+                    cursor = Mathf.Max(cursor, s.y);
+                }
+                if (To - cursor > bestLen) { bestLen = To - cursor; bestA = cursor; }
+                if (bestLen < MinGap) break;
+
+                float z = bestA + bestLen * 0.5f;
+                int h = Mathf.Abs(seed ^ (int)(z * 97f) ^ (guard * 7919));
+                int lane = h % 3 - 1;
+                if (!elevated && (h / 3) % 2 == 1) High(c, lane, z); else Low(c, lane, z);
+                spans.Add(new Vector2(z - 0.3f, z + 0.3f));
+            }
+        }
+
         private static void AutoPackageSpots(Chunk c)
         {
             Physics.SyncTransforms();

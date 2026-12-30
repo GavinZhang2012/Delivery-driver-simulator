@@ -42,20 +42,20 @@ namespace DeliveryDriver.Track
         [SerializeField, Min(1)] private int prewarmPerPrefab = 2;
 
         [Header("Difficulty (by distance travelled)")]
-        [SerializeField, Min(0f)] private float mediumFromDistance = 400f;
-        [SerializeField, Min(0f)] private float hardFromDistance = 1200f;
+        [SerializeField, Min(0f)] private float mediumFromDistance = 150f;
+        [SerializeField, Min(0f)] private float hardFromDistance = 500f;
         [Tooltip("Chance weights (Easy, Medium, Hard) once Medium chunks are unlocked.")]
-        [SerializeField] private Vector3 mediumPhaseWeights = new Vector3(0.4f, 0.6f, 0f);
+        [SerializeField] private Vector3 mediumPhaseWeights = new Vector3(0.3f, 0.7f, 0f);
         [Tooltip("Chance weights (Easy, Medium, Hard) once Hard chunks are unlocked.")]
-        [SerializeField] private Vector3 hardPhaseWeights = new Vector3(0.2f, 0.4f, 0.4f);
+        [SerializeField] private Vector3 hardPhaseWeights = new Vector3(0.1f, 0.45f, 0.45f);
 
         [Header("Reaction Spacing (Z-gap between obstacle rows)")]
         [Tooltip("Push obstacle rows apart so the player always has time to react. Lane-blocking is never changed: only the gaps grow.")]
         [SerializeField] private bool enforceRowSpacing = true;
         [Tooltip("Seconds of road between one row and the next (gap = forward speed x this). A TrackTheme can override it.")]
-        [SerializeField, Min(0f)] private float minReactionTime = 0.7f;
+        [SerializeField, Min(0f)] private float minReactionTime = 0.55f;
         [Tooltip("Used instead after a row with NO open lane (it forced a jump, slide or punch), unless the next row's open lane lines up with that row's jump/slide lane. A TrackTheme can override it.")]
-        [SerializeField, Min(0f)] private float postActionRecoveryTime = 0.9f;
+        [SerializeField, Min(0f)] private float postActionRecoveryTime = 0.75f;
         [Tooltip("Obstacles closer than this along Z count as one row (staggered formations).")]
         [SerializeField, Min(0f)] private float rowMergeGap = 3f;
 

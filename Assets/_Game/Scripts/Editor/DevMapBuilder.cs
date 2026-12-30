@@ -33,7 +33,7 @@ namespace DeliveryDriver.EditorTools
         public const string ScenePath = Root + "/Scenes/DevMap.unity";
 
         /// <summary>Bump when the generated content changes; the editor then regenerates it once (DevMapAutoOpen).</summary>
-        public const int Version = 28;   // 28 = HDRI skies per map (Art/Skies, matched fog / ambient / sun), snow + dark metal roads, gear timers (snowboard 3 s + 3 s cooldown, rocket = pad-only burst), parked cars to hop (5 chunks), random intros, slower speed ramp, wider reaction spacing. 27 = houses are the imported Tokyo shop buildings (Art/Buildings/TokyoBuildings.glb). 26 = house polish (shared meshes, recessed windows, foundations, eaves, street dressing), thinner fog, gear on E. 25 = 6 textured house styles (Houses.cs) + HouseVariant. 24 = more obstacles at the start (run intro chunks). 23 = Main Street PBR asphalt / sidewalk / curb strip, world-anchored ground UVs, force-field fix. 22 =golden-hour sun, Global Volume (ACES, contrast, bloom), LightingRig. 21 =gear always on, kicker walls/roofs, map intro chunks, fog, sun bias. 20 =narrow Frostbite kickers (+6 chunks), bolder +$. 19 =obstacle archetype colours, sidewalks, next-house beacon, rocket = speed only. 18 =HUD backings, packages on a collectable route, no miss banner. 17 =AudioManager. 16 =map abilities on E (snowboard, rocket) + cars + kickers. 15 =per-map chunk pools + 8 map-specific chunks (30 total). 14 =no lilac porch bands on the road + "+$N" side feed. 13 =slower speed ramp (0.3 m/s per 100 m, cap at ~6 km). 12 =~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
+        public const int Version = 32;   // 32 = skies remapped to their clear upper part (+ fog colours), solid sidewalks (0.35 m slab on a 3 m concrete base with a collider, out to x 20). 31 = denser: 0.55 s reaction spacing, Medium from 150 m / Hard from 500 m, breathers swapped 50%+ of the time, FillGaps puts a hurdle / duck sign in any 14 m+ empty stretch. 30 = linear EXR skies (the .hdr export was flattened), higher chase camera + lower blocks / duck signs / punch walls, 0.8 s reaction spacing, oncoming hop cars (taxis you jump onto) in 7 chunks + 3 intros. 29 = "Delivery Driver Simulator": How to Play screen, 2 gear upgrades in the shop (6 rows), rocket window 2 s, new controls text. 28 = HDRI skies per map (Art/Skies, matched fog / ambient / sun), snow + dark metal roads, gear timers (snowboard 3 s + 3 s cooldown, rocket = pad-only burst), parked cars to hop (5 chunks), random intros, slower speed ramp, wider reaction spacing. 27 = houses are the imported Tokyo shop buildings (Art/Buildings/TokyoBuildings.glb). 26 = house polish (shared meshes, recessed windows, foundations, eaves, street dressing), thinner fog, gear on E. 25 = 6 textured house styles (Houses.cs) + HouseVariant. 24 = more obstacles at the start (run intro chunks). 23 = Main Street PBR asphalt / sidewalk / curb strip, world-anchored ground UVs, force-field fix. 22 =golden-hour sun, Global Volume (ACES, contrast, bloom), LightingRig. 21 =gear always on, kicker walls/roofs, map intro chunks, fog, sun bias. 20 =narrow Frostbite kickers (+6 chunks), bolder +$. 19 =obstacle archetype colours, sidewalks, next-house beacon, rocket = speed only. 18 =HUD backings, packages on a collectable route, no miss banner. 17 =AudioManager. 16 =map abilities on E (snowboard, rocket) + cars + kickers. 15 =per-map chunk pools + 8 map-specific chunks (30 total). 14 =no lilac porch bands on the road + "+$N" side feed. 13 =slower speed ramp (0.3 m/s per 100 m, cap at ~6 km). 12 =~3x packages (auto package spots every 3 m per lane, 7-10 per chunk). 11 =13 pattern chunks (weave, rhythm, squeeze, oncoming van, breathers) + DifficultyRamp + Tip Shop + Settings + camera juice / tip popups. 10 =game loop UI (title, HUD, pause, Shift Terminated) + high scores. 9 = longer Espresso (7 s) + Drone (6 s). 8 = Mystery Parcels + power-ups. 7 = double packages. 2 = packages, houses, choice tunnel. 3 = no gold, matched deliveries. 4 = porch zone spans the whole road. 5 = dense packages. 6 = houses line the whole road (red = no package, purple = waiting).
         public const string VersionFile = "ProjectSettings/DeliveryDriver_DevMapVersion.txt";
 
         public static bool IsUpToDate =>
@@ -76,7 +76,7 @@ namespace DeliveryDriver.EditorTools
                 EnsureFolder($"{Root}/{f}");
 
             PlayerSettings.colorSpace = ColorSpace.Linear;
-            PlayerSettings.productName = "Delivery Driver";
+            PlayerSettings.productName = "Delivery Driver Simulator";
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
             PlayerSettings.defaultScreenWidth = 1600;
             PlayerSettings.defaultScreenHeight = 900;
@@ -138,7 +138,7 @@ namespace DeliveryDriver.EditorTools
             cam.backgroundColor = themes[0].skyColor;
             cam.farClipPlane = 450f;
             cam.nearClipPlane = 0.2f;
-            camGo.transform.position = new Vector3(0f, 3.6f, -7.2f);
+            camGo.transform.position = new Vector3(0f, 5f, -7.8f);
             Set(camGo.AddComponent<ChaseCamera>(), "player", player);
             Set(camGo.AddComponent<CameraJuice>(), "player", player);   // Speed FOV, Espresso punch, shake.
             cam.allowHDR = true;
@@ -308,7 +308,7 @@ namespace DeliveryDriver.EditorTools
 
             // 8. Main Street punch wall (hidden on maps without Punch), then a mixed row.
             c = new Chunk("Hard_PunchWall", SegmentDifficulty.Hard);
-            var wall = Box("BreakableBarrier", c.Obstacles, new Vector3(0f, 2.5f, 14f), new Vector3(LaneWidth * 3f + 0.6f, 5f, 0.6f), "Breakable", obstacleLayer);
+            var wall = Box("BreakableBarrier", c.Obstacles, new Vector3(0f, 1.3f, 14f), new Vector3(LaneWidth * 3f + 0.6f, 2.6f, 0.6f), "Breakable", obstacleLayer);
             Reason(wall.AddComponent<BreakableBarrier>(), "Failed to punch through a load-bearing plot device");
             Block(c, -1, 28f); High(c, 0, 28f); Low(c, 1, 28f);
             PackageRow(c, -1, 0f, 18f, 21f, 24f); PackageRow(c, 1, 0f, 31f, 34f);
@@ -421,12 +421,23 @@ namespace DeliveryDriver.EditorTools
                 // Sidewalk: from the road edge to past the back of the houses (x 5.25..13), so no sky shows between
                 // the curb and the house foundations. Raised CurbHeight above the road (real street depth under
                 // low-sun shadows), with a curb strip on its road edge. Chunk-length, so chunks join seamlessly.
-                const float sidewalkOuter = 13f, curbWidth = 0.3f;
+                // Solid from every angle: a textured top slab (thin, so its edges don't stretch the texture) on a
+                // plain concrete base that runs SidewalkDepth below the road. The top stays exactly at CurbHeight.
+                // Out to x 20: well past the back of the deepest building. One collider (on the base) covers both,
+                // its top flush with the walking surface.
+                const float sidewalkOuter = 20f, curbWidth = 0.3f, slab = 0.35f, SidewalkDepth = 3f;
                 float sw = sidewalkOuter - RoadWidth * 0.5f;
                 foreach (int side in new[] { -1, 1 })
                 {
-                    Sidewalks.Add(Box("Sidewalk", Geometry, new Vector3(side * (RoadWidth * 0.5f + sw * 0.5f), CurbHeight - 0.5f, ChunkLength * 0.5f),
-                        new Vector3(sw, 1f, ChunkLength), "Sidewalk", 0, collider: false).GetComponent<Renderer>());
+                    float cx = side * (RoadWidth * 0.5f + sw * 0.5f);
+                    Sidewalks.Add(Box("Sidewalk", Geometry, new Vector3(cx, CurbHeight - slab * 0.5f, ChunkLength * 0.5f),
+                        new Vector3(sw, slab, ChunkLength), "Sidewalk", 0, collider: false).GetComponent<Renderer>());
+                    float baseTop = CurbHeight - slab, baseH = baseTop + SidewalkDepth;
+                    var baseGo = Box("SidewalkBase", Geometry, new Vector3(cx, baseTop - baseH * 0.5f, ChunkLength * 0.5f),
+                        new Vector3(sw, baseH, ChunkLength), "SidewalkBase", groundLayer);
+                    var bc = baseGo.GetComponent<BoxCollider>();
+                    bc.size = new Vector3(1f, (baseH + slab) / baseH, 1f);       // Up through the slab...
+                    bc.center = new Vector3(0f, slab / (2f * baseH), 0f);        // ...top = CurbHeight.
                     Curbs.Add(Box("CurbStrip", Geometry, new Vector3(side * (RoadWidth * 0.5f - curbWidth * 0.5f), CurbHeight * 0.5f, ChunkLength * 0.5f),
                         new Vector3(curbWidth, CurbHeight, ChunkLength), "Curb", 0, collider: false).GetComponent<Renderer>());
                 }
@@ -447,7 +458,7 @@ namespace DeliveryDriver.EditorTools
 
             public TrackSegment Save()
             {
-                if (AutoFill) AutoPackageSpots(this);
+                if (AutoFill) { FillGaps(this); AutoPackageSpots(this); }
                 SetArray(Segment, "roadRenderers", Road.ToArray());
                 SetArray(Segment, "sidewalkRenderers", Sidewalks.ToArray());
                 SetArray(Segment, "curbRenderers", Curbs.ToArray());
@@ -471,14 +482,14 @@ namespace DeliveryDriver.EditorTools
         private static void High(Chunk c, int lane, float z)
         {
             float x = LX(lane);
-            Reason(Box("DuckSign", c.Obstacles, new Vector3(x, 1.1f + 1.45f, z), new Vector3(ObstacleWidth, 2.9f, 0.3f), "High", obstacleLayer).AddComponent<Obstacle>(),
+            Reason(Box("DuckSign", c.Obstacles, new Vector3(x, 1.1f + 0.6f, z), new Vector3(ObstacleWidth, 1.2f, 0.3f), "High", obstacleLayer).AddComponent<Obstacle>(),
                 "Read the 'DUCK' sign with your face");
             foreach (float px in new[] { x - ObstacleWidth * 0.5f, x + ObstacleWidth * 0.5f })
                 Box("SignPost", c.Obstacles, new Vector3(px, 0.55f, z), new Vector3(0.12f, 1.1f, 0.12f), "High", 0, collider: false);
         }
 
         private static void Block(Chunk c, int lane, float z, float baseY = 0f) =>
-            Reason(Box("Block", c.Obstacles, new Vector3(LX(lane), baseY + 1.5f, z), new Vector3(ObstacleWidth, 3f, 3f), "Block", obstacleLayer).AddComponent<Obstacle>(),
+            Reason(Box("Block", c.Obstacles, new Vector3(LX(lane), baseY + 1.1f, z), new Vector3(ObstacleWidth, 2.2f, 3f), "Block", obstacleLayer).AddComponent<Obstacle>(),
                 "Attempted to deliver through a solid object");
 
         private static void Platform(Chunk c, float z0, float z1, float height, float x, float width) =>
@@ -850,13 +861,13 @@ namespace DeliveryDriver.EditorTools
         private static readonly string[] SkyNames = { "Sky_MainStreet", "Sky_Frostbite", "Sky_ZeroG" };
 
         /// <summary>
-        /// Art/Skies/{name}.hdr (equirectangular, made by Tools/prepare_skies.py) imported as a 2048 HDR cubemap with
+        /// Art/Skies/{name}.exr (equirectangular, made by Tools/prepare_skies.py) imported as a 2048 HDR cubemap with
         /// glossy-reflection mips, on a Skybox/Cubemap material in Art/Materials/Skies. Exposure / rotation are set only
         /// when the material is first made, so Inspector tweaks are kept. Null if the .hdr is missing.
         /// </summary>
         private static Material SkyMaterial(string name)
         {
-            string hdr = $"{SkyTex}/{name}.hdr";
+            string hdr = $"{SkyTex}/{name}.exr";   // Linear half-float EXR (Tools/prepare_skies.py).
             if (!File.Exists(hdr)) { Debug.LogWarning($"[DevMapBuilder] {hdr} missing (flat sky colour)."); return null; }
             var ti = (TextureImporter)AssetImporter.GetAtPath(hdr);
             if (ti == null) { AssetDatabase.ImportAsset(hdr); ti = (TextureImporter)AssetImporter.GetAtPath(hdr); }
@@ -1147,6 +1158,18 @@ namespace DeliveryDriver.EditorTools
                     }
                     t.skyVersion = 1;
                 }
+                // skyVersion 2: the skies were remapped to their clear upper part (Tools/prepare_skies.py), so the
+                // horizon is now real blue sky / cloud instead of haze: fog follows the new horizon colour.
+                if (t.skyVersion < 2)
+                {
+                    t.skyColor = i switch
+                    {
+                        0 => new Color(0.60f, 0.66f, 0.80f),
+                        1 => new Color(0.88f, 0.90f, 0.94f),
+                        _ => new Color(0.48f, 0.49f, 0.56f),
+                    };
+                    t.skyVersion = 2;
+                }
                 EditorUtility.SetDirty(t);
             }
             AssetDatabase.SaveAssets();
@@ -1202,6 +1225,7 @@ namespace DeliveryDriver.EditorTools
                 "LaneLine" => new Color(0.92f, 0.92f, 0.92f),
                 "Curb" => new Color(0.35f, 0.35f, 0.35f),
                 "Sidewalk" => new Color(0.68f, 0.71f, 0.76f),   // lighter, cooler grey than the road: fills curb -> houses
+                "SidewalkBase" => new Color(0.42f, 0.43f, 0.45f), // plain concrete under the sidewalk slab (side faces only)
                 // Walkable geometry: muted so it never reads as a hazard colour.
                 "Ramp" => new Color(0.36f, 0.56f, 0.5f),        // sage teal: ramps / hills
                 "Platform" => new Color(0.45f, 0.42f, 0.62f),   // slate violet: raised platforms
@@ -1251,6 +1275,7 @@ namespace DeliveryDriver.EditorTools
                 "Headlight" => new Color(1f, 0.97f, 0.75f),
                 "Wall" => new Color(0.7f, 0.04f, 0.06f),        // RED (deeper): tall wall, lane switch only
                 "Car" => new Color(1f, 0.08f, 0.85f),           // MAGENTA: Main Street traffic driving at you
+                "HopCar" => new Color(1f, 0.8f, 0.12f),         // TAXI YELLOW: low oncoming cars you jump ONTO and ride
                 "SnowRamp" => new Color(0.93f, 0.97f, 1f),      // snow white: kicker (big air on the snowboard / rocket)
                 "KickerWall" => new Color(0.62f, 0.45f, 1f),    // VIOLET (glow): only a kicker gets you over / onto it
                 "Beacon" => new Color(1f, 0.85f, 0.25f),        // warm gold beam: the next house to deliver to
@@ -1264,7 +1289,7 @@ namespace DeliveryDriver.EditorTools
             m.SetFloat("_Smoothness", 0.15f);
             m.enableInstancing = true;   // Shared by every pooled chunk.
             // Hazards glow a little so they read at speed and in Zero-G's dark sky; the beacon glows a lot.
-            float glow = name switch { "Low" => 0.35f, "High" => 0.35f, "Breakable" => 0.45f, "Oncoming" => 0.4f, "Car" => 0.4f, "KickerWall" => 0.45f, "Beacon" => 1.6f,
+            float glow = name switch { "Low" => 0.35f, "High" => 0.35f, "Breakable" => 0.45f, "Oncoming" => 0.4f, "Car" => 0.4f, "HopCar" => 0.3f, "KickerWall" => 0.45f, "Beacon" => 1.6f,
                 "WindowGlass" => 0.7f, "WindowGlassTarget" => 1.0f, "PorchLight" => 2.2f, "PorchTarget" => 0.9f, "DoorTarget" => 0.6f, _ => 0f };
             if (glow > 0f) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", c * glow); m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None; }
             else { m.DisableKeyword("_EMISSION"); m.SetColor("_EmissionColor", Color.black); }

@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace DeliveryDriver.Core
 {
-    public enum UpgradeType { EspressoDuration, MagnetRadius, StartingShield, BaseTipMultiplier }
+    public enum UpgradeType { EspressoDuration, MagnetRadius, StartingShield, BaseTipMultiplier, SnowboardWax, QuickRecharge }   // New ones go at the END (saved by name, shown by index).
 
     /// <summary>
     /// The Tip Shop's upgrades, saved in PlayerPrefs (same KeyPrefix as SaveManager, so bots never touch
@@ -15,18 +15,22 @@ namespace DeliveryDriver.Core
     ///   MagnetRadius       0-5   +3 m Package Magnet pull range per level
     ///   StartingShield     0-1   every run starts with a Bubble Wrap Shield
     ///   BaseTipMultiplier  0-5   +0.2x Tips on every auto-delivery per level
+    ///   SnowboardWax       0-4   +0.5 s snowboard time (Frostbite, E) per level
+    ///   QuickRecharge      0-3   -0.5 s snowboard / rocket cooldown per level (never below 0.25 s)
     ///
     /// Gameplay reads the bonuses once at run start (PowerUpManager / DeliveryCarrier Start); every
     /// level-0 bonus is neutral, so with nothing bought the maths is exactly the original.
     /// </summary>
     public static class UpgradeManager
     {
-        public const int Count = 4;
+        public const int Count = 6;
         public const string TipsSpentKey = "TipsSpent";
 
         public const float EspressoSecondsPerLevel = 1f;
         public const float MagnetMetresPerLevel = 3f;
         public const float TipMultiplierPerLevel = 0.2f;
+        public const float SnowboardSecondsPerLevel = 0.5f;
+        public const float CooldownCutPerLevel = 0.5f;
 
         // Cost of the NEXT level (index = current level).
         private static readonly int[][] Costs =
@@ -35,6 +39,8 @@ namespace DeliveryDriver.Core
             new[] { 10, 20, 35, 55, 80 },      // Magnet Radius
             new[] { 40 },                      // Starting Shield
             new[] { 25, 50, 90, 140, 200 },    // Base Tip Multiplier
+            new[] { 15, 30, 50, 80 },          // Snowboard Wax
+            new[] { 30, 60, 100 },             // Quick Recharge
         };
 
         public static event System.Action<UpgradeType> Purchased;
@@ -67,6 +73,8 @@ namespace DeliveryDriver.Core
         public static float MagnetBonusMetres => Level(UpgradeType.MagnetRadius) * MagnetMetresPerLevel;
         public static bool StartWithShield => Level(UpgradeType.StartingShield) > 0;
         public static float TipMultiplier => 1f + Level(UpgradeType.BaseTipMultiplier) * TipMultiplierPerLevel;
+        public static float SnowboardBonusSeconds => Level(UpgradeType.SnowboardWax) * SnowboardSecondsPerLevel;
+        public static float CooldownCutSeconds => Level(UpgradeType.QuickRecharge) * CooldownCutPerLevel;
 
         public static string DisplayName(UpgradeType t) => t switch
         {
@@ -74,6 +82,8 @@ namespace DeliveryDriver.Core
             UpgradeType.MagnetRadius => "Stronger Package Magnet",
             UpgradeType.StartingShield => "Pre-Wrapped (Starting Shield)",
             UpgradeType.BaseTipMultiplier => "Customer Charm",
+            UpgradeType.SnowboardWax => "Snowboard Wax",
+            UpgradeType.QuickRecharge => "Quick Recharge",
             _ => t.ToString(),
         };
 
@@ -84,6 +94,8 @@ namespace DeliveryDriver.Core
             UpgradeType.MagnetRadius => $"Magnet pull range +{MagnetBonusMetres:0} m",
             UpgradeType.StartingShield => StartWithShield ? "Every shift starts with Bubble Wrap" : "Start every shift with a Bubble Wrap Shield",
             UpgradeType.BaseTipMultiplier => $"Delivery Tips x{TipMultiplier:0.0}",
+            UpgradeType.SnowboardWax => $"Snowboard lasts {3f + SnowboardBonusSeconds:0.0} s (Frostbite, E)",
+            UpgradeType.QuickRecharge => $"Snowboard / rocket cooldown -{CooldownCutSeconds:0.0} s",
             _ => "",
         };
 

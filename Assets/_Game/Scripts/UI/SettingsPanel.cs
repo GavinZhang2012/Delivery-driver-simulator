@@ -34,7 +34,8 @@ namespace DeliveryDriver.UI
             "<b>A / D</b>  or  <b>Left / Right</b><pos=42%>Switch lanes\n" +
             "<b>W / Up / Space</b><pos=42%>Jump\n" +
             "<b>S / Down</b><pos=42%>Slide  (in the air: fast-fall)\n" +
-            "<b>E / F / Click</b><pos=42%>Punch (Main Street). Frostbite's snowboard and Zero-G's rocket are always on\n" +
+            "<b>E</b><pos=42%>Map gear: punch (Main Street), snowboard 3 s (Frostbite),\n" +
+            "<pos=42%>rocket off a launch pad (Zero-G). F / Click also punch\n" +
             "<b>Esc / P</b><pos=42%>Pause";
 
         private GameObject returnTo;

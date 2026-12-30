@@ -16,9 +16,9 @@ namespace DeliveryDriver.Core
         [SerializeField] private PlayerController player;
 
         [Header("Framing")]
-        [SerializeField] private Vector3 offset = new Vector3(0f, 3.6f, -7.2f);
-        [SerializeField] private float lookAheadDistance = 9f;
-        [SerializeField] private float lookHeight = 1.0f;
+        [SerializeField] private Vector3 offset = new Vector3(0f, 5f, -7.8f);   // High enough to see over a block to the row behind it.
+        [SerializeField] private float lookAheadDistance = 14f;
+        [SerializeField] private float lookHeight = 0.6f;
         [Tooltip("0 = camera stays centred on the road, 1 = fully follows the player's lane.")]
         [SerializeField, Range(0f, 1f)] private float lateralFollow = 0.55f;
         [SerializeField, Min(0f)] private float lateralSmoothTime = 0.12f;

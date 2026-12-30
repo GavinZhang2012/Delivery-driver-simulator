@@ -25,6 +25,7 @@ namespace DeliveryDriver.EditorTools
                 "Hard_PunchWall", "Hard_Truck", "Hard_OncomingDouble", "Hard_RushHour",
                 "Easy_Traffic", "Medium_TwoWayTraffic", "Hard_Gridlock",
                 "Easy_CarHop", "Medium_CarHopWeave", "Hard_TrafficJam", "Medium_CarHopSplit", "Easy_CarPark",
+                "Easy_TaxiRank", "Easy_HopCar", "Medium_HopConvoy", "Medium_ParkAndRide", "Hard_RoofRelay", "Hard_Stampede", "Medium_StraightTraffic",
             },
             new[] {   // Frostbite Boulevard
                 "Easy_IceRink", "Easy_JumpSlide", "Easy_PorchParade", "Easy_Squeeze",
@@ -34,6 +35,7 @@ namespace DeliveryDriver.EditorTools
                 "Easy_SideKickers", "Easy_KickerAlley", "Medium_KickerSlalom", "Medium_SplitKickers", "Hard_TwinKickers", "Hard_KickerGauntlet",
                 "Medium_IceWallLeft", "Medium_IceWallSplit", "Hard_IceWallMiddle", "Medium_TruckJump", "Hard_TruckJump",
                 "Easy_CarHop", "Medium_CarHopSplit", "Easy_CarPark",   // Straight lines of cars: little steering on ice.
+                "Easy_HopCar", "Medium_StraightTraffic", "Medium_HopConvoy",
             },
             new[] {   // Zero-G Strip Mall
                 "Easy_Weave", "Easy_LaunchPads", "Easy_Moonwalk",
@@ -41,6 +43,7 @@ namespace DeliveryDriver.EditorTools
                 "Hard_SlalomZigzag", "Hard_Asteroids", "Hard_Gauntlet",
                 "Medium_ForceFieldRight", "Medium_ForceFieldTwin", "Hard_ForceFieldMiddle",
                 "Medium_CarHopWeave", "Hard_TrafficJam", "Easy_CarPark",
+                "Easy_TaxiRank", "Hard_RoofRelay", "Hard_Stampede", "Medium_ParkAndRide",
             },
         };
 
@@ -218,6 +221,139 @@ namespace DeliveryDriver.EditorTools
 
             BuildKickerChunks(list);
             BuildCarHopChunks(list);
+            BuildTrafficChunks(list);
+        }
+
+        // ---- Oncoming traffic you jump ONTO ---------------------------------------------------------
+        // A hop car (taxi yellow) is a low car (roof 1.15 m, under the 1.7 m jump) driving at you: run into its
+        // bumper and the shift's over, but jump and you land on its roof and ride it. Convoys (1 m between
+        // bumpers) all set off together, so their roofs make one moving road you run along; with bigger gaps
+        // you jump from roof to roof. Air packages hang 2.6 m up over where they stop: only roof riders and
+        // jumpers get them. The row analysis treats a hop car's whole drive as a JUMP (its lane stays open),
+        // so keep deadly walls out of the lane it drives down.
+        private const float HopRoof = 1.15f, HopLen = 4.4f, HopSpeed = 8f;
+
+        /// <param name="z">Where it's parked (it drives `travel` m toward you). Keep z + 2.2 &lt;= 36 and z - travel - 2.2 &gt;= 4.</param>
+        /// <param name="leadZ">Cars sharing a leadZ set off at the same moment (their trigger distances line up).</param>
+        private static void HopCar(Chunk c, int lane, float z, float travel, float leadZ = -1f, float speed = HopSpeed)
+        {
+            var car = Box("HopCar", c.Obstacles, new Vector3(LX(lane), HopRoof * 0.5f, z), new Vector3(ObstacleWidth, HopRoof, HopLen), "HopCar", obstacleLayer);
+            var hazard = car.AddComponent<MovingHazard>();
+            Reason(hazard, "Was supposed to jump ON the taxi, not into it");
+            Set(hazard, "travel", travel);
+            Set(hazard, "driveSpeed", speed);
+            Set(hazard, "hoppable", true);
+            Set(hazard, "triggerDistance", 50f + (z - (leadZ < 0f ? z : leadZ)));
+            foreach (float x in new[] { -0.8f, 0.8f })
+                Prim(PrimitiveType.Cube, "Headlight", car.transform, new Vector3(x / ObstacleWidth, 0.1f, -0.51f), new Vector3(0.45f / ObstacleWidth, 0.2f / HopRoof, 0.04f), "Headlight");
+            // Dark windscreen strip flush with the roof, so the roof still reads as flat and walkable.
+            Prim(PrimitiveType.Cube, "Windscreen", car.transform, new Vector3(0f, 0.5f, -0.28f), new Vector3(0.86f, 0.02f, 0.18f), "Tyre");
+            Prim(PrimitiveType.Cube, "RoofSign", car.transform, new Vector3(0f, 0.5f, 0.05f), new Vector3(0.3f, 0.02f, 0.1f), "Headlight");
+        }
+
+        /// <summary>count hop cars nose to tail (gap m between bumpers) in one lane, all setting off together.</summary>
+        private static void Convoy(Chunk c, int lane, float leadZ, int count, float travel, float gap = 1f, float speed = HopSpeed, float syncZ = -1f)
+        {
+            for (int i = 0; i < count; i++)
+                HopCar(c, lane, leadZ + i * (HopLen + gap), travel, syncZ < 0f ? leadZ : syncZ, speed);
+        }
+
+        /// <summary>Packages hanging over a lane at roof-rider height.</summary>
+        private static void AirPackages(Chunk c, int lane, params float[] zs) => PackageRow(c, lane, HopRoof + 0.9f, zs);
+
+        private static void BuildTrafficChunks(List<TrackSegment> list)
+        {
+            // One taxi per lane, staggered: learn to jump on (or dodge round) them.
+            var c = new Chunk("Easy_TaxiRank", SegmentDifficulty.Easy);
+            HopCar(c, -1, 16f, 8f);                             // stops at z 8
+            HopCar(c, 1, 25f, 9f);                              // stops at z 16
+            HopCar(c, 0, 33f, 9f);                              // stops at z 24
+            AirPackages(c, -1, 9f); AirPackages(c, 1, 17f); AirPackages(c, 0, 25f);
+            Houses(c);
+            list.Add(c.Save());
+
+            // Blocks either side: the only way is up and over the taxi.
+            c = new Chunk("Easy_HopCar", SegmentDifficulty.Easy);
+            HopCar(c, 0, 30f, 14f);                             // stops at z 16
+            Block(c, -1, 10f); Block(c, 1, 10f);                // [X taxi X]
+            AirPackages(c, 0, 17f, 21f);
+            Houses(c);
+            list.Add(c.Save());
+
+            // A convoy down the middle, a magenta car and a van filling the side lanes: ride the convoy's roofs.
+            c = new Chunk("Medium_HopConvoy", SegmentDifficulty.Medium);
+            Convoy(c, 0, 22f, 3, 12f);                          // z 22 / 27.4 / 32.8 -> stop at 10 / 15.4 / 20.8
+            Car(c, -1, 30f, 14f);
+            Oncoming(c, 1, 33f, 18f);
+            AirPackages(c, 0, 12f, 17f, 22f);
+            Houses(c);
+            list.Add(c.Save());
+
+            // Up the parked car, then onto the oncoming convoy, while the side lanes drive at you.
+            c = new Chunk("Medium_ParkAndRide", SegmentDifficulty.Medium);
+            ParkedCar(c, 0, 5f);                                // ramp up: roof z 7.6-10
+            Convoy(c, 0, 23f, 2, 9f);                           // stop at 14 / 19.4 (clear of the parked car)
+            Car(c, -1, 31f, 16f);
+            Car(c, 1, 26f, 12f);
+            PackageRow(c, 0, CarRoof, 9f);
+            AirPackages(c, 0, 15f, 20f);
+            Houses(c);
+            list.Add(c.Save());
+
+            // Three convoys, one per lane, set off together in a staircase: relay across the roofs.
+            c = new Chunk("Hard_RoofRelay", SegmentDifficulty.Hard);
+            Convoy(c, -1, 16f, 2, 9f, syncZ: 16f);              // stop at 7 / 12.4
+            Convoy(c, 0, 22f, 2, 9f, syncZ: 16f);               // stop at 13 / 18.4
+            Convoy(c, 1, 28f, 2, 9f, syncZ: 16f);               // stop at 19 / 24.4
+            AirPackages(c, -1, 10f); AirPackages(c, 0, 16f); AirPackages(c, 1, 22f);
+            Mystery(c, 1, HopRoof, 25f);
+            Houses(c);
+            list.Add(c.Save());
+
+            // Rush hour: taxis everywhere at different speeds. Hop on, hop across, keep moving.
+            c = new Chunk("Hard_Stampede", SegmentDifficulty.Hard);
+            ParkedCar(c, 0, 4f);                                // a launch onto the traffic (roof z 6.6-9)
+            HopCar(c, -1, 14f, 7f, speed: 6f);
+            HopCar(c, 1, 18f, 9f, speed: 8f);
+            HopCar(c, 0, 22f, 9f, speed: 10f);                  // stops at 13: clear of the parked car
+            HopCar(c, -1, 30f, 12f, speed: 9f);
+            HopCar(c, 1, 33f, 10f, speed: 7f);
+            HopCar(c, 0, 33.5f, 8f, speed: 6f);
+            AirPackages(c, 0, 14f); AirPackages(c, -1, 19f); AirPackages(c, 1, 24f);
+            Houses(c);
+            list.Add(c.Save());
+
+            // Straight lines for the ice: taxis down the middle, hurdles beside them.
+            c = new Chunk("Medium_StraightTraffic", SegmentDifficulty.Medium);
+            HopCar(c, 0, 20f, 10f);                             // stops at 10
+            HopCar(c, 0, 33f, 12f);                             // stops at 21
+            Low(c, -1, 12f); Low(c, 1, 12f);
+            Low(c, -1, 30f); Low(c, 1, 30f);
+            AirPackages(c, 0, 11f, 22f);
+            Houses(c);
+            list.Add(c.Save());
+
+            // ---- Traffic openers (each run picks 2 intros at random)
+            c = new Chunk("Intro_MainStreetTraffic", SegmentDifficulty.Easy);
+            HopCar(c, 0, 24f, 12f);                             // stops at 12
+            HopCar(c, -1, 33f, 10f);                            // stops at 23
+            AirPackages(c, 0, 13f); AirPackages(c, -1, 24f);
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            c = new Chunk("Intro_FrostbiteTraffic", SegmentDifficulty.Easy);
+            HopCar(c, 0, 26f, 14f);                             // straight down the middle
+            Low(c, -1, 20f); Low(c, 1, 20f);
+            AirPackages(c, 0, 13f, 17f);
+            Houses(c, dense: true);
+            list.Add(c.Save());
+
+            c = new Chunk("Intro_ZeroGTraffic", SegmentDifficulty.Easy);
+            Convoy(c, 1, 20f, 2, 10f);                          // floaty hops onto a convoy
+            HopCar(c, -1, 32f, 12f);
+            AirPackages(c, 1, 11f, 16f); AirPackages(c, -1, 21f);
+            Houses(c, dense: true);
+            list.Add(c.Save());
         }
 
         // ---- Parked cars you can run over -----------------------------------------------------------
@@ -281,9 +417,9 @@ namespace DeliveryDriver.EditorTools
             // Gridlock: parked cars staggered in all three lanes. You're on a roof or about to be.
             c = new Chunk("Hard_TrafficJam", SegmentDifficulty.Hard);
             CarLine(c, -1, 4f, 3, 7f, packages: false);         // z 4, 16, 28
-            CarLine(c, 0, 9f, 3, 7f);                           // z 9, 21, 33
+            CarLine(c, 0, 8f, 3, 6.5f);                         // z 8, 19.5, 31
             CarLine(c, 1, 6f, 3, 7f, packages: false);          // z 6, 18, 30
-            Mystery(c, 0, CarRoof, 25f);
+            Mystery(c, 0, CarRoof, 23.5f);                      // On the middle car's roof.
             Houses(c);
             list.Add(c.Save());
 
@@ -299,7 +435,7 @@ namespace DeliveryDriver.EditorTools
             c = new Chunk("Easy_CarPark", SegmentDifficulty.Easy);
             CarLine(c, -1, 8f, 2, 6f);
             CarLine(c, 1, 12f, 2, 6f);
-            CarLine(c, 0, 24f, 2, 3f);
+            CarLine(c, 0, 24f, 2, 2f);
             Houses(c, dense: true);
             list.Add(c.Save());
 
@@ -307,7 +443,7 @@ namespace DeliveryDriver.EditorTools
             c = new Chunk("Intro_MainStreetCars", SegmentDifficulty.Easy);
             CarLine(c, 0, 6f, 3);                               // Straight onto the cars...
             Low(c, -1, 14f); Low(c, 1, 14f);
-            Car(c, 1, 34f, 8f);                                 // ...while a car drives down the right lane.
+            Car(c, 1, 33f, 8f);                                 // ...while a car drives down the right lane.
             Houses(c, dense: true);
             list.Add(c.Save());
 
@@ -340,9 +476,9 @@ namespace DeliveryDriver.EditorTools
         private static readonly string[][] MapIntros =
         {
             // A run opens with 2 of these, picked at random (SegmentSpawner.introLength).
-            new[] { "Intro_MainStreet", "Intro_MainStreetRun", "Intro_MainStreetCars", "Intro_MainStreetEasy" },
-            new[] { "Intro_Frostbite", "Intro_FrostbiteRun", "Intro_Frostbite2", "Intro_FrostbiteCars", "Intro_FrostbiteEasy" },
-            new[] { "Intro_ZeroG", "Intro_ZeroGRun", "Intro_ZeroG2", "Intro_ZeroGCars" },
+            new[] { "Intro_MainStreet", "Intro_MainStreetRun", "Intro_MainStreetCars", "Intro_MainStreetEasy", "Intro_MainStreetTraffic" },
+            new[] { "Intro_Frostbite", "Intro_FrostbiteRun", "Intro_Frostbite2", "Intro_FrostbiteCars", "Intro_FrostbiteEasy", "Intro_FrostbiteTraffic" },
+            new[] { "Intro_ZeroG", "Intro_ZeroGRun", "Intro_ZeroG2", "Intro_ZeroGCars", "Intro_ZeroGTraffic" },
         };
 
         // ---- Kicker-built levels -----------------------------------------------------------------
@@ -545,7 +681,7 @@ namespace DeliveryDriver.EditorTools
         /// <summary>Main Street's full-width breakable barrier (hidden on maps without Punch).</summary>
         private static void PunchWall(Chunk c, float z)
         {
-            var wall = Box("BreakableBarrier", c.Obstacles, new Vector3(0f, 2.5f, z), new Vector3(LaneWidth * 3f + 0.6f, 5f, 0.6f), "Breakable", obstacleLayer);
+            var wall = Box("BreakableBarrier", c.Obstacles, new Vector3(0f, 1.3f, z), new Vector3(LaneWidth * 3f + 0.6f, 2.6f, 0.6f), "Breakable", obstacleLayer);
             Reason(wall.AddComponent<BreakableBarrier>(), "Failed to punch through a load-bearing plot device");
         }
 
@@ -587,8 +723,8 @@ namespace DeliveryDriver.EditorTools
                 {
                     themes[i].mechanicDescription = "Slippery steering. Press E for 3 s on the snowboard (then 3 s cooldown): the white kickers launch you over ice walls and onto truck roofs.";
                     // Lane changes take 1.9x as long on ice: more road between rows.
-                    themes[i].minReactionTime = 0.9f;
-                    themes[i].postActionRecoveryTime = 1.1f;
+                    themes[i].minReactionTime = 0.75f;
+                    themes[i].postActionRecoveryTime = 0.95f;
                 }
                 if (i == 2)
                 {

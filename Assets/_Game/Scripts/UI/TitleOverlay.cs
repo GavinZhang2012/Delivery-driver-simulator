@@ -7,7 +7,7 @@ namespace DeliveryDriver.UI
 {
     /// <summary>
     /// Minimal title overlay shown on Play: game name, best Tips / Distance, Start Shift, plus the
-    /// Upgrades / Shop and Settings panels. The run is frozen behind it (GameFlow holds Time.timeScale
+    /// How to Play, Upgrades / Shop and Settings panels. The run is frozen behind it (GameFlow holds Time.timeScale
     /// at 0) until Start is pressed.
     /// </summary>
     public class TitleOverlay : MonoBehaviour
@@ -16,6 +16,7 @@ namespace DeliveryDriver.UI
         [SerializeField] private GameFlow flow;
         [SerializeField] private ShopPanel shop;
         [SerializeField] private SettingsPanel settings;
+        [SerializeField] private HowToPlayPanel howToPlay;
 
         [Header("Panel")]
         [SerializeField] private GameObject panel;
@@ -25,6 +26,7 @@ namespace DeliveryDriver.UI
         [SerializeField] private Button startButton;
         [SerializeField] private Button shopButton;
         [SerializeField] private Button settingsButton;
+        [SerializeField] private Button howToPlayButton;
         [SerializeField] private Button quitButton;
 
         public bool IsShowing => panel != null && panel.activeSelf;
@@ -36,6 +38,7 @@ namespace DeliveryDriver.UI
             RunHUD.Hook(quitButton, flow.QuitGame);
             RunHUD.Hook(shopButton, () => { if (shop != null) shop.Open(content); });
             RunHUD.Hook(settingsButton, () => { if (settings != null) settings.Open(content); });
+            RunHUD.Hook(howToPlayButton, () => { if (howToPlay != null) howToPlay.Open(content); });
         }
 
         private void OnEnable()

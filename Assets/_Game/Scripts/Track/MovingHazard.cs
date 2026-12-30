@@ -22,12 +22,17 @@ namespace DeliveryDriver.Track
         [SerializeField, Min(0f)] private float driveSpeed = 7f;
         [Tooltip("How far it drives before stopping (metres). Keep the end inside the chunk's flat-zone rules.")]
         [SerializeField, Min(0f)] private float travel = 24f;
+        [Tooltip("Low car (roof ~1.2 m): jump onto its roof and ride it / hop to the next one. The lane stays open (a jump row), not closed.")]
+        [SerializeField] private bool hoppable;
 
         private static PlayerController player;   // Found once, not per frame.
         private float travelled;
         private bool driving;
 
         public float Travel => travel;
+        /// <summary>A low car you can jump onto (its lane counts as a jump, not a wall).</summary>
+        public bool Hoppable => hoppable;
+        public float DriveSpeed => driveSpeed;
         public bool IsDriving => driving;
 
         /// <summary>World bounds covering where it is now AND everywhere it will still drive.</summary>
