@@ -53,6 +53,8 @@ namespace DeliveryDriver.Core
         /// <summary>Add shake (0..1). Anything can call it.</summary>
         public void AddTrauma(float amount) => trauma = Mathf.Clamp01(trauma + amount);
 
+        private ChaseCamera chase;
+
         private void Awake()
         {
             cam = GetComponent<Camera>();
@@ -92,7 +94,9 @@ namespace DeliveryDriver.Core
             if (powerUps != null && powerUps.IsActive(PowerUpType.EspressoOverdrive)) target += espressoFovPunch;
             target += espressoFovPunch * Mathf.Clamp01(player.AbilitySpeedMultiplier - 1f);   // Rocket (x1.8): full punch; snowboard: a little.
             if (dt > 0f) fov = Mathf.SmoothDamp(fov, target, ref fovVel, fovSmoothTime, Mathf.Infinity, dt);
-            cam.fieldOfView = fov;
+            if (chase == null) chase = GetComponent<ChaseCamera>();
+            float show = chase != null ? Mathf.Clamp01(chase.Showcase) : 0f;
+            cam.fieldOfView = show > 0f ? Mathf.Lerp(fov, chase.ShowcaseFov, show) : fov;   // The menu's front view.
 
             // ---- Shake: offset on top of where the ChaseCamera put us this frame (never accumulates).
             if (trauma <= 0f) return;

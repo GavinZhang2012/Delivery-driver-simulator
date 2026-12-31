@@ -65,29 +65,36 @@ namespace DeliveryDriver.EditorTools
             return b;
         }
 
-        // ---------------------------------------------------------------- the driver
+        // ---------------------------------------------------------------- the courier
 
-        /// <summary>How tall the courier is drawn (the model is 1.8 m). Visual only: the hit capsule doesn't change.</summary>
-        private const float CharacterHeight = 2.25f;
+        /// <summary>How tall the courier is drawn. Visual only: the hit capsule doesn't change.</summary>
+        private const float CharacterHeight = 2.7f;   // Was 2.25: bigger on screen. The hit box (CharacterController 1.8 m) is unchanged.
 
         private const string RiggedCourierFbx = Root + "/Art/Character/Character_Courier_Rigged.fbx";
         private const string AnimDir = Root + "/Art/Character/Animations";
-        /// <summary>Animator state -> clip file (Art/Character/Animations/Anim_&lt;state&gt;.fbx). Run is required.</summary>
-        private static readonly string[] CourierStates = { "Run", "Slide", "Jump", "Punch", "Board" };
 
         /// <summary>
-        /// The courier model standing on the VisualRoot's origin, facing forward: the rigged one with its Mixamo
-        /// clips (Animator + PlayerAnimator) when they're in the project, else the static scan. False = boxes.
+        /// Courier.controller states, one per Art/Character/Animations/Anim_&lt;state&gt;.fbx; must match
+        /// PlayerAnimator.Pose. Run is required and the default; Idle is the menu / intro pose.
+        /// </summary>
+        private static readonly string[] CourierStates = { "Run", "Slide", "Jump", "Kick", "Board", "Idle", "Hang" };
+
+        /// <summary>
+        /// The courier standing on the VisualRoot's origin, facing forward: rigged and animated (Animator +
+        /// PlayerAnimator) when the rig and clips are in the project, else the static model. False = boxes.
         /// </summary>
         private static bool CharacterModel(Transform visual) => RiggedCharacter(visual) != null || StaticCharacter(visual);
 
-        /// <summary>Rigged courier (Tools/prepare_gear.py rig) with a fresh Courier.controller, or null.</summary>
+        /// <summary>
+        /// The rigged courier (Tools/prepare_gear.py rig, imported Generic by CourierAnimImport) with a freshly
+        /// built Courier.controller, scaled to CharacterHeight with his feet on the origin. Null if anything's missing.
+        /// </summary>
         private static Animator RiggedCharacter(Transform visual)
         {
             var model = AssetDatabase.LoadAssetAtPath<GameObject>(RiggedCourierFbx);
-            if (model == null) return null;
-            var controller = CourierController();
+            var controller = model != null ? BuildController(AnimDir, "Courier", CourierStates) : null;
             if (controller == null) return null;
+
             var go = (GameObject)PrefabUtility.InstantiatePrefab(model, visual);
             PrefabUtility.UnpackPrefabInstance(go, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
             go.name = "Courier";
@@ -98,69 +105,148 @@ namespace DeliveryDriver.EditorTools
 
             var anim = go.GetComponent<Animator>();
             if (anim == null) anim = go.AddComponent<Animator>();
-            if (anim.avatar == null)
-                foreach (var a in AssetDatabase.LoadAllAssetsAtPath(RiggedCourierFbx))
-                    if (a is Avatar av) { anim.avatar = av; break; }
             anim.runtimeAnimatorController = controller;
             anim.applyRootMotion = false;
             anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
 
-            // Facing: the toes must be ahead of the ankle (+Z); the FBX axis conversion can turn him around.
-            var foot = anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.LeftFoot) : null;
-            var toe = anim.isHuman ? anim.GetBoneTransform(HumanBodyBones.LeftToes) : null;
-            if (foot != null && toe != null && visual.InverseTransformPoint(toe.position).z < visual.InverseTransformPoint(foot.position).z)
-                go.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
-
+            FaceForward(go, visual);
             SolidMaterials(go);
             foreach (var r in go.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
-                r.updateWhenOffscreen = true;   // Bounds follow the pose (the T-pose bind box is wrong mid-slide).
+                r.updateWhenOffscreen = true;   // Bounds follow the pose (the bind-pose box is wrong mid-slide).
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
             }
-            var b = BoundsIn(go, visual);
-            go.transform.localScale *= CharacterHeight / Mathf.Max(b.size.y, 1e-4f);
-            b = BoundsIn(go, visual);
-            go.transform.localPosition -= new Vector3(b.center.x, b.min.y, b.center.z);   // Feet on the ground, centred.
+            StandOnOrigin(go, visual, CharacterHeight);
             return anim;
         }
 
-        /// <summary>
-        /// Builds Art/Character/Animations/Courier.controller: one state per clip (Run is the default), no
-        /// transitions: PlayerAnimator cross-fades by state name. Null if the Run clip is missing.
-        /// </summary>
-        private static RuntimeAnimatorController CourierController()
+        /// <summary>The static courier model (no skeleton), if the rig isn't there: stands still, the body leans.</summary>
+        private static bool StaticCharacter(Transform visual)
         {
-            string path = AnimDir + "/Courier.controller";
+            var go = ModelInstance(CharacterGlb, visual, "Courier");
+            if (go == null) return false;
+            StandOnOrigin(go, visual, CharacterHeight);
+            return true;
+        }
+
+        /// <summary>A bone by name anywhere under root (the rigs are Generic: no Humanoid bone lookup).</summary>
+        private static Transform FindBone(Transform root, string name)
+        {
+            foreach (var t in root.GetComponentsInChildren<Transform>(true)) if (t.name == name) return t;
+            return null;
+        }
+
+        /// <summary>Turns a Mixamo-rigged model so its toes point along space's +Z (the FBX import can flip it).</summary>
+        private static void FaceForward(GameObject go, Transform space)
+        {
+            var foot = FindBone(go.transform, "mixamorig:LeftFoot");
+            var toe = FindBone(go.transform, "mixamorig:LeftToeBase");
+            if (foot != null && toe != null && space.InverseTransformPoint(toe.position).z < space.InverseTransformPoint(foot.position).z)
+                go.transform.localRotation = Quaternion.Euler(0f, 180f, 0f);
+        }
+
+        /// <summary>Scales a model to `height` and puts it centred on space's origin, feet at y = 0.</summary>
+        private static void StandOnOrigin(GameObject go, Transform space, float height)
+        {
+            var b = BoundsIn(go, space);
+            go.transform.localScale *= height / Mathf.Max(b.size.y, 1e-4f);
+            b = BoundsIn(go, space);
+            go.transform.localPosition -= new Vector3(b.center.x, b.min.y, b.center.z);
+        }
+
+        /// <summary>
+        /// &lt;dir&gt;/&lt;name&gt;.controller with one state per Anim_&lt;state&gt;.fbx in dir (no transitions: scripts
+        /// cross-fade / play by state name). The first state is the default and is required: null without it.
+        /// </summary>
+        private static RuntimeAnimatorController BuildController(string dir, string name, string[] states)
+        {
+            string path = $"{dir}/{name}.controller";
             if (AssetDatabase.LoadAssetAtPath<RuntimeAnimatorController>(path) != null) AssetDatabase.DeleteAsset(path);
             UnityEditor.Animations.AnimatorController ctrl = null;
-            foreach (var state in CourierStates)
+            foreach (var state in states)
             {
                 AnimationClip clip = null;
-                foreach (var a in AssetDatabase.LoadAllAssetsAtPath($"{AnimDir}/Anim_{state}.fbx"))
+                foreach (var a in AssetDatabase.LoadAllAssetsAtPath($"{dir}/Anim_{state}.fbx"))
                     if (a is AnimationClip c && !c.name.StartsWith("__preview")) { clip = c; break; }
                 if (clip == null)
                 {
-                    if (state == "Run") return null;
+                    if (state == states[0]) return null;
                     continue;
                 }
                 if (ctrl == null) ctrl = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(path);
                 var st = ctrl.layers[0].stateMachine.AddState(state);
                 st.motion = clip;
-                if (state == "Run") ctrl.layers[0].stateMachine.defaultState = st;
+                if (state == states[0]) ctrl.layers[0].stateMachine.defaultState = st;
             }
             return ctrl;
         }
 
-        /// <summary>The static courier scan (no skeleton): stands still, the body leans and squashes.</summary>
-        private static bool StaticCharacter(Transform visual)
+        // ---------------------------------------------------------------- street people (Art/People)
+
+        private const string PeopleDir = Root + "/Art/People";
+        private static readonly string[] PeopleStates = { "Idle", "Talk", "Wave", "Walk" };
+        private static RuntimeAnimatorController peopleController;
+        private static bool peopleControllerBuilt;
+
+        /// <summary>The shared People.controller (built once per Build Dev Map), or null if the clips are missing.</summary>
+        private static RuntimeAnimatorController PeopleController()
         {
-            var go = ModelInstance(CharacterGlb, visual, "Courier");
-            if (go == null) return false;
-            var b = BoundsIn(go, visual);
-            go.transform.localScale *= CharacterHeight / Mathf.Max(b.size.y, 1e-4f);
-            b = BoundsIn(go, visual);
-            go.transform.localPosition -= new Vector3(b.center.x, b.min.y, b.center.z);   // Feet on the ground, centred.
-            return true;
+            if (!peopleControllerBuilt)
+            {
+                peopleController = BuildController(PeopleDir + "/Animations", "People", PeopleStates);
+                peopleControllerBuilt = true;
+            }
+            return peopleController;
+        }
+
+        /// <summary>
+        /// A rigged, animated person (Person_&lt;variant&gt;_Rigged.fbx) standing at pos, facing `yaw` in the prop
+        /// convention (0 = +X, the road, from the LEFT sidewalk), doing `state`; walkers stroll ±walkRange m.
+        /// Null if the rigged model or the clips are missing (the caller places the static prop instead).
+        /// </summary>
+        private static GameObject PlacePerson(Transform parent, string variant, Vector3 pos, float yaw, string state, float walkRange)
+        {
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>($"{PeopleDir}/Person_{variant}_Rigged.fbx");
+            var controller = PeopleController();
+            if (model == null || controller == null) return null;
+
+            var holder = new GameObject("Person_" + variant);
+            holder.transform.SetParent(parent, false);
+            holder.transform.localPosition = pos;
+            holder.transform.localRotation = Quaternion.Euler(0f, yaw + 90f, 0f);   // Model forward (+Z) -> prop yaw.
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(model, holder.transform);
+            PrefabUtility.UnpackPrefabInstance(go, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+            go.name = "Model";
+            go.transform.localPosition = Vector3.zero;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = Vector3.one;
+            foreach (var col in go.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(col);
+
+            var anim = go.GetComponent<Animator>();
+            if (anim == null) anim = go.AddComponent<Animator>();
+            if (anim.avatar == null)
+                foreach (var a in AssetDatabase.LoadAllAssetsAtPath($"{PeopleDir}/Person_{variant}_Rigged.fbx"))
+                    if (a is Avatar av) { anim.avatar = av; break; }
+            anim.runtimeAnimatorController = controller;
+            anim.applyRootMotion = false;
+            anim.cullingMode = AnimatorCullingMode.CullCompletely;   // Off screen: no animation cost.
+
+            FaceForward(go, holder.transform);
+            SolidMaterials(go);
+            foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+            {
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                r.receiveShadows = true;
+            }
+            StandOnOrigin(go, holder.transform, variant.StartsWith("Woman") ? 1.65f : 1.78f);   // Feet on the sidewalk.
+            foreach (var t in holder.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = 0;
+
+            holder.AddComponent<StreetProp>();
+            var ped = holder.AddComponent<Pedestrian>();
+            Set(ped, "animator", anim);
+            Set(ped, "state", state);
+            Set(ped, "walkRange", walkRange);
+            return holder;
         }
 
         // ---------------------------------------------------------------- traffic
@@ -203,6 +289,12 @@ namespace DeliveryDriver.EditorTools
             if (tinted.TryGetValue((m, tint), out var t) && t != null) return t;
             Texture tex = m.HasProperty("baseColorTexture") ? m.GetTexture("baseColorTexture")
                 : m.HasProperty("_BaseMap") ? m.GetTexture("_BaseMap") : m.HasProperty("_MainTex") ? m.mainTexture : null;
+            if (tex == null)   // Rigged FBX (prepare_gear.py rig): the texture sits beside it as <file>_<material>.png.
+            {
+                string src = AssetDatabase.GetAssetPath(m);
+                string png = $"{System.IO.Path.GetDirectoryName(src)}/{System.IO.Path.GetFileNameWithoutExtension(src)}_{m.name}.png".Replace('\\', '/');
+                tex = AssetDatabase.LoadAssetAtPath<Texture2D>(png);
+            }
             Color col = m.HasProperty("baseColorFactor") ? m.GetColor("baseColorFactor")
                 : m.HasProperty("_BaseColor") ? m.GetColor("_BaseColor") : Color.white;
             col = new Color(col.r * tint.r, col.g * tint.g, col.b * tint.b, 1f);
@@ -215,6 +307,17 @@ namespace DeliveryDriver.EditorTools
             t.SetColor("_BaseColor", col);
             t.SetFloat("_Smoothness", 0.3f);
             t.SetFloat("_Cull", 0f);   // Both sides: some panels in these packs face inward.
+            string srcPath = AssetDatabase.GetAssetPath(m);
+            if (srcPath.Contains("/Art/Character/") || srcPath.Contains("/Art/People/"))
+            {
+                // Photo scans: lighting is baked into the texture, and their faceted surface mirrored the pale sky
+                // at grazing angles (the "peeled skin" patches). Fully matte, no reflections or highlights.
+                t.SetFloat("_Smoothness", 0f);
+                t.SetFloat("_EnvironmentReflections", 0f);
+                t.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+                t.SetFloat("_SpecularHighlights", 0f);
+                t.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            }
             string lower = m.name.ToLowerInvariant();
             if (lower.Contains("decal") || lower.Contains("optic") || lower.Contains("glass"))
             {
@@ -487,6 +590,9 @@ namespace DeliveryDriver.EditorTools
         }
 
         /// <summary>A model car driving sideways in an unscaled mover root, stretched to its hit box. False = no model.</summary>
+        private static bool CarModelAvailable(string model) =>
+            AssetDatabase.LoadAssetAtPath<GameObject>($"{VehicleDir}/Vehicle_{model}.glb") != null;
+
         private static bool CrossingCarModel(MovingHazard crosser, string model, int side)
         {
             var path = $"{VehicleDir}/Vehicle_{model}.glb";

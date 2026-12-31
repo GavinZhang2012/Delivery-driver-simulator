@@ -12,10 +12,12 @@ namespace DeliveryDriver.Player
     /// Each effect has its own timer; picking the same one again refreshes it, and different ones
     /// stack. When a timer runs out (or the run crashes) exactly what it changed is put back:
     ///
-    ///   Espresso Overdrive   PlayerController.SpeedMultiplier (eased), invincible, shatters obstacles ahead
-    ///   Bubble Wrap Shield   absorbs one hazard hit (the obstacle bursts), then pops
+    ///   Espresso Overdrive   PlayerController.SpeedMultiplier (eased), invincible, shatters obstacles ahead; the
+    ///                        courier disappears and becomes a car (espressoVisual) until it runs out
+    ///   Bubble Wrap Shield   absorbs one hazard hit (the obstacle bursts), then pops; a shield on his back
     ///   Package Magnet       pulls packages in all 3 lanes ahead to the driver
-    ///   Express Drone Lift   PlayerController.LiftHeight: hovers over ground obstacles (tether grabs packages in your lane)
+    ///   Express Drone Lift   PlayerController.LiftHeight: hovers over ground obstacles hanging from a drone
+    ///                        (PlayerAnimator's Hang pose; the jump clip as he drops); its tether grabs packages
     ///   Double Tip           DeliveryCarrier.TipMultiplier = 2 on every delivery that lands
     ///
     /// It only touches the player through those neutral hooks plus HitInterceptor, so movement and
@@ -120,6 +122,26 @@ namespace DeliveryDriver.Player
         /// <summary>Seconds left (PositiveInfinity = until used, e.g. the shield).</summary>
         public float Remaining(PowerUpType type) => Mathf.Max(0f, remaining[(int)type]);
         public bool AnyActive { get { foreach (var r in remaining) if (r > 0f) return true; return false; } }
+
+        /// <summary>A power-up's full length in seconds (PositiveInfinity = until used: the shield).</summary>
+        public float Duration(PowerUpType type) => type switch
+        {
+            PowerUpType.EspressoOverdrive => EspressoDuration,
+            PowerUpType.BubbleWrapShield => shieldDuration > 0f ? shieldDuration : float.PositiveInfinity,
+            PowerUpType.PackageMagnet => magnetDuration,
+            PowerUpType.ExpressDroneLift => droneDuration,
+            PowerUpType.DoubleTipMultiplier => doubleTipDuration,
+            _ => 1f,
+        };
+
+        /// <summary>0..1 of the power-up left (1 for one that lasts until used; 0 when off). The HUD's timer ring.</summary>
+        public float FractionLeft(PowerUpType type)
+        {
+            float r = remaining[(int)type];
+            if (r <= 0f) return 0f;
+            if (float.IsPositiveInfinity(r)) return 1f;
+            return Mathf.Clamp01(r / Mathf.Max(0.01f, Duration(type)));
+        }
 
         public static string DisplayName(PowerUpType type) => type switch
         {
@@ -408,8 +430,13 @@ namespace DeliveryDriver.Player
             }
         }
 
+        private BodyVisibility body;
+
         private void ShowVisuals()
         {
+            // Espresso: the courier turns into the car (espressoVisual) and reappears when it runs out.
+            if (body == null) body = GetComponent<BodyVisibility>();
+            if (body != null) body.SetHidden("car", IsActive(PowerUpType.EspressoOverdrive));
             Show(espressoVisual, PowerUpType.EspressoOverdrive);
             Show(shieldVisual, PowerUpType.BubbleWrapShield);
             Show(magnetVisual, PowerUpType.PackageMagnet);

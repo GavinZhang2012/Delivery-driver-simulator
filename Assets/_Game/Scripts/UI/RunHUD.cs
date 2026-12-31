@@ -25,7 +25,16 @@ namespace DeliveryDriver.UI
         [SerializeField] private TMP_Text distanceText;
         [SerializeField] private TMP_Text scoreText;
         [SerializeField] private TMP_Text orderText;
+        [Tooltip("The map gear line (snowboard / plane: time left, recharging, ready).")]
         [SerializeField] private TMP_Text powerUpText;
+
+        [Header("Power-up icons (one slot per PowerUpType, in enum order)")]
+        [Tooltip("Active power-ups line up right to left from here: icon, a ring that empties as time runs out, seconds left.")]
+        [SerializeField] private RectTransform powerUpRow;
+        [SerializeField] private RectTransform[] powerUpSlots;
+        [SerializeField] private Image[] powerUpRings;
+        [SerializeField] private TMP_Text[] powerUpTimes;
+        [SerializeField] private float powerUpSlotSpacing = 104f;
         [SerializeField] private TMP_Text bannerText;
         [SerializeField] private Button pauseButton;
 
@@ -127,6 +136,45 @@ namespace DeliveryDriver.UI
             return $"<color=#7CFF8A>{n} READY  [E]</color>";
         }
 
+        private readonly int[] shownSeconds = new int[PowerUpManager.Count];
+
+        /// <summary>
+        /// One icon per active power-up, packed right to left under the stats: its ring empties as the time runs out
+        /// and the seconds count down under it (the shield shows a full ring and no number: it lasts until hit).
+        /// The last 2 s the icon blinks. False = no icon row in this HUD (the text summary is used instead).
+        /// </summary>
+        private bool UpdatePowerUpIcons()
+        {
+            if (powerUpRow == null || powerUpSlots == null || powerUpSlots.Length == 0) return false;
+            int shown = 0;
+            for (int i = 0; i < powerUpSlots.Length; i++)
+            {
+                var slot = powerUpSlots[i];
+                if (slot == null) continue;
+                var type = (PowerUpType)i;
+                bool on = powerUps != null && !player.IsCrashed && i < PowerUpManager.Count && powerUps.IsActive(type);
+                if (slot.gameObject.activeSelf != on) slot.gameObject.SetActive(on);
+                if (!on) { if (i < shownSeconds.Length) shownSeconds[i] = -1; continue; }
+
+                slot.anchoredPosition = new Vector2(-shown * powerUpSlotSpacing, 0f);
+                shown++;
+                float left = powerUps.Remaining(type);
+                bool forever = float.IsPositiveInfinity(left);
+                if (i < powerUpRings.Length && powerUpRings[i] != null) powerUpRings[i].fillAmount = powerUps.FractionLeft(type);
+                if (i < powerUpTimes.Length && powerUpTimes[i] != null)
+                {
+                    int secs = forever ? -2 : Mathf.CeilToInt(left);
+                    if (secs != shownSeconds[i]) { shownSeconds[i] = secs; powerUpTimes[i].text = forever ? "" : $"{secs}s"; }
+                }
+                // Running out: blink.
+                float blink = !forever && left < 2f ? (Mathf.Repeat(Time.time * 4f, 1f) < 0.5f ? 0.35f : 1f) : 1f;
+                slot.localScale = Vector3.one * Mathf.Lerp(0.92f, 1f, blink);
+                var group = slot.GetComponent<CanvasGroup>();
+                if (group != null) group.alpha = blink;
+            }
+            return true;
+        }
+
         private void OnPowerUp(PowerUpType t) => Banner($"? {PowerUpManager.DisplayName(t).ToUpperInvariant()} !", powerUpColor);
         private void OnShieldPopped() => Banner("POP!  Bubble Wrap saved you", powerUpColor);
 
@@ -185,9 +233,11 @@ namespace DeliveryDriver.UI
             if (d != shownDistance) { shownDistance = d; distanceText.text = $"{d} m"; }
 
 
+            bool icons = UpdatePowerUpIcons();
             if (powerUpText != null)
             {
-                string active = powerUps != null && !player.IsCrashed ? powerUps.Summary : "";
+                // With the icon row the power-ups show there; the text keeps the map gear (and is the fallback).
+                string active = !icons && powerUps != null && !player.IsCrashed ? powerUps.Summary : "";
                 string gearLine = GearLine();
                 powerUpText.text = (active.Length > 0 ? "<size=70%>POWER-UPS</size>\n" + active : "") +
                                    (gearLine.Length > 0 ? (active.Length > 0 ? "\n" : "") + gearLine : "");

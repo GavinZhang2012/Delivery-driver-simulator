@@ -4,44 +4,57 @@ using UnityEditor;
 namespace DeliveryDriver.EditorTools
 {
     /// <summary>
-    /// Import settings for the courier and his Mixamo clips (Assets/_Game/Art/Character):
-    ///   Character_Courier_Rigged.fbx   Humanoid, avatar from its own T-pose (Tools/prepare_gear.py rig)
-    ///   Animations/Anim_*.fbx          Humanoid clips, retargeted onto him: Run, Slide, Jump, Punch, Board.
-    /// Run and Board loop. Every clip keeps its body height and turn in the pose (feet stay planted) but never
-    /// its forward travel: the slide and the flying knee move ~4-7 m in Mixamo, the PlayerController moves us.
+    /// Import settings for the Mixamo-rigged characters and their clips, all GENERIC:
+    ///   Art/Character/Character_Courier_Rigged.fbx, Art/People/Person_*_Rigged.fbx   (Tools/prepare_gear.py rig)
+    ///   Art/Character/Animations/Anim_*.fbx   the courier: Run, Slide, Jump, Kick, Board, Idle, Hang
+    ///   Art/People/Animations/Anim_*.fbx      the street people: Idle, Talk, Wave, Walk
+    ///
+    /// Every clip is re-exported by Tools/reclip.py on the courier's exact skeleton (same "Armature/mixamorig:..."
+    /// hierarchy as every rigged character), so a Generic clip plays each bone's rotation straight onto the
+    /// same-named bone, exactly as Blender shows it. Humanoid retargeting is NOT used: on the scanned courier it
+    /// left the arms stuck out in a T whatever the clip did. The clips carry no forward travel (reclip.py drops it)
+    /// and root motion is off: the game moves the characters itself. Run, Board, Idle and the street clips loop.
     /// </summary>
     public class CourierAnimImport : AssetPostprocessor
     {
-        private const string Dir = "Assets/_Game/Art/Character/";
+        private static readonly string[] Dirs = { "Assets/_Game/Art/Character/", "Assets/_Game/Art/People/" };
+
+        private bool Ours => System.Array.Exists(Dirs, d => assetPath.StartsWith(d)) && assetPath.EndsWith(".fbx");
+        private bool IsClip => assetPath.Contains("/Animations/");
+
+        /// <summary>Bumped when these settings change, so Unity reimports the models and clips with them.</summary>
+        public override uint GetVersion() => 6;
 
         private void OnPreprocessModel()
         {
-            if (!assetPath.StartsWith(Dir) || !assetPath.EndsWith(".fbx")) return;
+            if (!Ours) return;
             var mi = (ModelImporter)assetImporter;
-            mi.animationType = ModelImporterAnimationType.Human;
+            mi.animationType = ModelImporterAnimationType.Generic;
             mi.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
-            bool clip = assetPath.Contains("/Animations/");
-            mi.importAnimation = clip;
+            mi.motionNodeName = "";              // No root motion node: clips just pose the bones.
+            mi.optimizeGameObjects = false;      // Keep the bone transforms (clips bind to them by path).
+            // The scan's exported normals come out flipped in patches (pale "peeled" spots): rebuild them.
+            mi.importNormals = ModelImporterNormals.Calculate;
+            mi.normalCalculationMode = ModelImporterNormalCalculationMode.AngleWeighted;
+            mi.normalSmoothingAngle = 80f;
+            mi.importTangents = ModelImporterTangents.CalculateMikk;
+            mi.importAnimation = IsClip;
             mi.importCameras = mi.importLights = false;
-            if (clip) mi.materialImportMode = ModelImporterMaterialImportMode.None;   // Only the motion is used.
+            if (IsClip) mi.materialImportMode = ModelImporterMaterialImportMode.None;   // Only the motion is used.
         }
 
         private void OnPreprocessAnimation()
         {
-            if (!assetPath.StartsWith(Dir + "Animations/")) return;
+            if (!Ours || !IsClip) return;
             var mi = (ModelImporter)assetImporter;
             string name = Path.GetFileNameWithoutExtension(assetPath).Replace("Anim_", "");
+            bool street = assetPath.Contains("/People/");
             var clips = mi.defaultClipAnimations;
             foreach (var c in clips)
             {
                 c.name = name;
-                c.loopTime = name == "Run" || name == "Board";
-                c.loopPose = c.loopTime;
-                c.lockRootRotation = true;        // Bake turn into the pose: never spins the player.
-                c.keepOriginalOrientation = true;
-                c.lockRootHeightY = true;         // Bake height: crouches and leaps show, feet land where authored.
-                c.keepOriginalPositionY = true;
-                c.lockRootPositionXZ = false;     // Travel is extracted as root motion, and root motion is off.
+                c.loopTime = street || name == "Run" || name == "Board" || name == "Idle";
+                c.loopPose = false;   // Generic: the clips are authored to loop; blending the ends would smear them.
             }
             mi.clipAnimations = clips;
         }

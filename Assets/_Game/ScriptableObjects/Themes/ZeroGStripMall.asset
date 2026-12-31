@@ -24,7 +24,7 @@ MonoBehaviour:
     laneChangeTimeMultiplier: 1
     overrideLaneDamping: 0
     laneDamping: 1
-    jumpHeightMultiplier: 2
+    jumpHeightMultiplier: 1.55
     airtimeMultiplier: 1.7
     fallGravityMultiplier: 0.45
     maxFallSpeedMultiplier: 0.5

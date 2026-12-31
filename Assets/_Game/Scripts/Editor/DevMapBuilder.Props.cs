@@ -141,7 +141,40 @@ namespace DeliveryDriver.EditorTools
                     float yaw = kind == "Bench" ? faceRoad : rng.Next(2) * 180f + (rng.Next(2) == 0 ? -4f : 4f);   // Bikes along the curb.
                     PlaceProp(c.Geometry, kind, new Vector3(side * InnerBandX, CurbHeight, z), yaw, kind == "Bench");
                 }
+
+                // People out on the street: 1-2 per side (0-1 on busy shop rows), between the curb and the porches,
+                // clear of the benches / bikes / porches. Rigged + Mixamo-animated (Art/People) when they're in the
+                // project: some stroll up and down the sidewalk, the rest stand idling, chatting (facing up or down
+                // the street) or waving at you from the curb. Else the static Prop_Person_* models.
+                if (PropModel(People[0]) != null || AssetDatabase.LoadAssetAtPath<GameObject>($"{PeopleDir}/Person_{PeopleVariants[0]}_Rigged.fbx") != null)
+                {
+                    int n = dense ? rng.Next(2) : 1 + rng.Next(2);
+                    for (int i = 0; i < n; i++)
+                    {
+                        float z = FreeSpot(inner, 0.35f, rng);
+                        if (float.IsNaN(z)) continue;
+                        int v = rng.Next(PeopleVariants.Length);
+                        double roll = rng.NextDouble();
+                        string state = roll < 0.3 ? "Walk" : roll < 0.6 ? "Idle" : roll < 0.82 ? "Talk" : "Wave";
+                        float along = rng.Next(2) == 0 ? 90f : -90f;   // Up or down the street.
+                        float yaw = state == "Walk" ? along
+                            : state == "Wave" ? faceRoad + rng.Next(-20, 21)                                 // At you.
+                            : state == "Talk" ? along + rng.Next(-25, 26)
+                            : rng.NextDouble() < 0.6 ? faceRoad + rng.Next(-30, 31) : along + rng.Next(-15, 16);
+                        // Walkers keep to the path between the curb things and the porches, a few metres each way.
+                        float x = state == "Walk" ? side * (InnerBandX - 0.5f) : side * (InnerBandX - 0.35f);
+                        float range = state == "Walk" ? Mathf.Min(4f, Mathf.Min(z - 2f, ChunkLength - 2f - z)) : 0f;
+                        if (state == "Walk" && range < 1.5f) { state = "Idle"; range = 0f; x = side * (InnerBandX - 0.35f); }
+                        var pos = new Vector3(x, CurbHeight, z);
+                        if (PlacePerson(c.Geometry, PeopleVariants[v], pos, yaw, state, range) == null)
+                            PlaceProp(c.Geometry, People[v], pos, state == "Walk" ? faceRoad : yaw, true);
+                    }
+                }
             }
         }
+
+        /// <summary>Street extras: three men, two women, each in a different shirt colour.</summary>
+        private static readonly string[] PeopleVariants = { "Man_A", "Man_B", "Man_C", "Woman_A", "Woman_B" };
+        private static readonly string[] People = System.Array.ConvertAll(PeopleVariants, v => "Person_" + v);
     }
 }

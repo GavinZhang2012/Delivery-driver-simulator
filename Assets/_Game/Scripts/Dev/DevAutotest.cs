@@ -793,7 +793,7 @@ namespace DeliveryDriver.Dev
 
             // Tip Shop maths (bot prefix: the player's real wallet is never touched).
             UpgradeManager.ResetAll();
-            SaveManager.RecordRun(0f, 100);   // 100 lifetime Tips to spend.
+            SaveManager.RecordRun(0f, 400);   // 400 lifetime Tips to spend.
             bool e1 = UpgradeManager.TryBuy(UpgradeType.EspressoDuration);
             bool m1 = UpgradeManager.TryBuy(UpgradeType.MagnetRadius);
             bool s1 = UpgradeManager.TryBuy(UpgradeType.StartingShield);
@@ -801,7 +801,7 @@ namespace DeliveryDriver.Dev
             bool t1 = UpgradeManager.TryBuy(UpgradeType.BaseTipMultiplier);
             bool t2 = UpgradeManager.TryBuy(UpgradeType.BaseTipMultiplier);
             Log($"shop: bought espresso {e1}, magnet {m1}, shield {s1}, shield again {s2} (maxed), tips {t1}, tips again {t2} (too poor); " +
-                $"wallet {UpgradeManager.Wallet} (expect 100-10-10-40-25 = 15), lifetime still {SaveManager.TotalLifetimeTips}, spent {UpgradeManager.TipsSpent}");
+                $"wallet {UpgradeManager.Wallet} (expect 400-40-40-200-120 = 0), lifetime still {SaveManager.TotalLifetimeTips}, spent {UpgradeManager.TipsSpent}");
 
             // 4. Quit to Menu -> title overlay holds the run until Start Shift.
             GameFlow.ForceTitleOnNextLoad = true;   // Bots normally skip the title.

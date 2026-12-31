@@ -33,14 +33,15 @@ namespace DeliveryDriver.Core
         public const float CooldownCutPerLevel = 0.5f;
 
         // Cost of the NEXT level (index = current level).
+        // Roughly 4-5x the launch prices, and steeper at the top: the last level of anything is a long-term goal.
         private static readonly int[][] Costs =
         {
-            new[] { 10, 20, 35, 55, 80 },      // Espresso Duration
-            new[] { 10, 20, 35, 55, 80 },      // Magnet Radius
-            new[] { 40 },                      // Starting Shield
-            new[] { 25, 50, 90, 140, 200 },    // Base Tip Multiplier
-            new[] { 15, 30, 50, 80 },          // Snowboard Wax
-            new[] { 30, 60, 100 },             // Quick Recharge
+            new[] { 40, 90, 160, 260, 400 },       // Espresso Duration
+            new[] { 40, 90, 160, 260, 400 },       // Magnet Radius
+            new[] { 200 },                         // Starting Shield
+            new[] { 120, 250, 450, 700, 1000 },    // Base Tip Multiplier
+            new[] { 60, 130, 230, 360 },           // Snowboard Wax
+            new[] { 150, 320, 550 },               // Quick Recharge
         };
 
         public static event System.Action<UpgradeType> Purchased;
@@ -88,14 +89,29 @@ namespace DeliveryDriver.Core
         };
 
         /// <summary>What the CURRENT level gives.</summary>
-        public static string EffectText(UpgradeType t) => t switch
+        public static string EffectText(UpgradeType t) => EffectAt(t, Level(t));
+
+        /// <summary>What a given level gives (the shop shows the current level and the next one).</summary>
+        public static string EffectAt(UpgradeType t, int lvl) => t switch
         {
-            UpgradeType.EspressoDuration => $"Espresso Overdrive +{EspressoBonusSeconds:0} s",
-            UpgradeType.MagnetRadius => $"Magnet pull range +{MagnetBonusMetres:0} m",
-            UpgradeType.StartingShield => StartWithShield ? "Every shift starts with Bubble Wrap" : "Start every shift with a Bubble Wrap Shield",
-            UpgradeType.BaseTipMultiplier => $"Delivery Tips x{TipMultiplier:0.0}",
-            UpgradeType.SnowboardWax => $"Snowboard lasts {3f + SnowboardBonusSeconds:0.0} s (Frostbite, E)",
-            UpgradeType.QuickRecharge => $"Snowboard / rocket cooldown -{CooldownCutSeconds:0.0} s",
+            UpgradeType.EspressoDuration => $"Espresso +{lvl * EspressoSecondsPerLevel:0} s",
+            UpgradeType.MagnetRadius => $"Magnet range +{lvl * MagnetMetresPerLevel:0} m",
+            UpgradeType.StartingShield => lvl > 0 ? "Every shift starts wrapped" : "No starting shield",
+            UpgradeType.BaseTipMultiplier => $"Tips x{1f + lvl * TipMultiplierPerLevel:0.0}",
+            UpgradeType.SnowboardWax => $"Snowboard {3f + lvl * SnowboardSecondsPerLevel:0.0} s",
+            UpgradeType.QuickRecharge => $"Cooldowns -{lvl * CooldownCutPerLevel:0.0} s",
+            _ => "",
+        };
+
+        /// <summary>One line on what the upgrade is for.</summary>
+        public static string Blurb(UpgradeType t) => t switch
+        {
+            UpgradeType.EspressoDuration => "Longer Espresso Overdrive.",
+            UpgradeType.MagnetRadius => "The Package Magnet pulls from further away.",
+            UpgradeType.StartingShield => "Every shift starts with a Bubble Wrap Shield.",
+            UpgradeType.BaseTipMultiplier => "More Tips on every delivery.",
+            UpgradeType.SnowboardWax => "Longer snowboard rides (Frostbite, E).",
+            UpgradeType.QuickRecharge => "Snowboard and rocket recharge faster.",
             _ => "",
         };
 

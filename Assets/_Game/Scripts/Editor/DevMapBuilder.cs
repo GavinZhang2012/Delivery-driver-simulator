@@ -73,6 +73,7 @@ namespace DeliveryDriver.EditorTools
             mats.Clear();
             tinted.Clear();
             metalDecks.Clear();
+            peopleControllerBuilt = false;
             buildings = null;
             foreach (var f in new[] { "Scenes", "Materials", "Prefabs/DevChunks", "Settings", "ScriptableObjects/Themes", "Art" })
                 EnsureFolder($"{Root}/{f}");
@@ -174,18 +175,41 @@ namespace DeliveryDriver.EditorTools
             Set(director, "carrier", player.GetComponent<DeliveryCarrier>());
             Set(track.AddComponent<MysteryParcelDirector>(), "spawner", spawner);
 
-            // Next-house beacon: one pulsing gold beam + ring that hops to the next address (visual only, no colliders).
+            // Next-house beacon: a floating orange "!" over the porch of the next address (Art/Props/Marker_Exclaim.glb),
+            // else a pulsing gold beam + ring. Hops house to house; visual only, no colliders.
             var beaconRoot = new GameObject("NextHouseBeacon");
             var beaconVisual = new GameObject("Visual").transform;
             beaconVisual.SetParent(beaconRoot.transform, false);
-            var beam = Prim(PrimitiveType.Cylinder, "Beam", beaconVisual, new Vector3(0f, 4.5f, 0f), new Vector3(0.3f, 4.5f, 0.3f), "Beacon");   // 9 m tall.
-            var ring = Prim(PrimitiveType.Cylinder, "Ring", beaconVisual, new Vector3(0f, 0.08f, 0f), new Vector3(1.8f, 0.04f, 1.8f), "Beacon");
-            foreach (var r in new[] { beam, ring }) r.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             var beacon = beaconRoot.AddComponent<NextHouseBeacon>();
             Set(beacon, "director", director);
             Set(beacon, "visual", beaconVisual);
-            Set(beacon, "beam", beam.transform);
-            Set(beacon, "ring", ring.transform);
+            var markHolder = new GameObject("Mark").transform;
+            markHolder.SetParent(beaconVisual, false);
+            var markModel = PlaceModel(Root + "/Art/Props/Marker_Exclaim.glb", markHolder, "Exclaim", Vector3.zero, 1.3f);
+            if (markModel != null)
+            {
+                foreach (var r in markModel.GetComponentsInChildren<Renderer>(true))
+                {
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    var m = r.sharedMaterial;   // Keep it glowing: SolidMaterials' copies drop the emission.
+                    if (m != null)
+                    {
+                        m.EnableKeyword("_EMISSION");
+                        m.SetColor("_EmissionColor", new Color(1f, 0.45f, 0.05f) * 2.2f);
+                        m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+                    }
+                }
+                Set(beacon, "mark", markHolder);
+            }
+            else
+            {
+                Object.DestroyImmediate(markHolder.gameObject);
+                var beam = Prim(PrimitiveType.Cylinder, "Beam", beaconVisual, new Vector3(0f, 4.5f, 0f), new Vector3(0.3f, 4.5f, 0.3f), "Beacon");   // 9 m tall.
+                var ring = Prim(PrimitiveType.Cylinder, "Ring", beaconVisual, new Vector3(0f, 0.08f, 0f), new Vector3(1.8f, 0.04f, 1.8f), "Beacon");
+                foreach (var r in new[] { beam, ring }) r.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                Set(beacon, "beam", beam.transform);
+                Set(beacon, "ring", ring.transform);
+            }
 
             var run = new GameObject("DevRun");
             var manager = run.AddComponent<DevRunManager>();
@@ -711,11 +735,13 @@ namespace DeliveryDriver.EditorTools
                 Prim(PrimitiveType.Cube, "Head", visual, new Vector3(0f, 1.65f, 0f), new Vector3(0.36f, 0.32f, 0.36f), "Head");
                 Prim(PrimitiveType.Cube, "CapBrim", visual, new Vector3(0f, 1.82f, 0.1f), new Vector3(0.42f, 0.06f, 0.56f), "Head");
             }
-            var held = HeldPackage(visual, "Package", new Vector3(0f, 1.1f, 0.42f), new Vector3(0.55f, 0.45f, 0.45f));
+            float k = CharacterHeight / 2.25f;   // The held boxes were placed for a 2.25 m courier: scale with him.
+            var held = HeldPackage(visual, "Package", new Vector3(0f, 1.1f, 0.42f) * k, new Vector3(0.55f, 0.45f, 0.45f) * k);
 
             var pc = go.AddComponent<PlayerController>();
             Set(pc, "visualRoot", visual);
             Set(pc, "startingTheme", theme);
+            Set(pc, "jumpHeight", 2.2f);   // Was 1.7. Zero-G multiplies it by 1.55 (3.4 m, still under the 3.6 m blocks).
             SetMask(pc, "groundMask", (1 << groundLayer) | (1 << obstacleLayer));
             SetMask(pc, "punchMask", 1 << obstacleLayer);
 
@@ -724,7 +750,7 @@ namespace DeliveryDriver.EditorTools
             var thrown = ThrownPackagePrefab();   // The parcel model when you throw one onto a porch (cubes if missing).
             if (thrown != null) Set(carrier, "projectilePrefab", thrown);
             Set(carrier, "carriedVisual", held);
-            var heldTop = HeldPackage(visual, "Package2", new Vector3(0f, HasModel(PackageGlb) ? 1.42f : 1.52f, 0.42f), new Vector3(0.5f, 0.4f, 0.42f));
+            var heldTop = HeldPackage(visual, "Package2", new Vector3(0f, HasModel(PackageGlb) ? 1.42f : 1.52f, 0.42f) * k, new Vector3(0.5f, 0.4f, 0.42f) * k);
             Set(carrier, "carriedExtraVisual", heldTop);
 
             // Power-ups. Their visuals hang off the Player root (not VisualRoot), so a crash's
@@ -733,15 +759,22 @@ namespace DeliveryDriver.EditorTools
             var pu = go.AddComponent<PowerUpManager>();
             SetMask(pu, "obstacleMask", 1 << obstacleLayer);
             SetMask(pu, "pickupMask", 1 << pickupLayer);
+            // The courier's body hides while he's the Espresso car or in the Zero-G plane.
+            var bodyVis = go.AddComponent<BodyVisibility>();
+            Set(bodyVis, "body", visual.gameObject);
             Set(pu, "espressoVisual", EspressoVisual(go.transform));
-            Set(pu, "shieldVisual", ShieldVisual(go.transform));
+            Set(pu, "shieldVisual", ShieldVisual(go.transform, visual, bodyVis));
             Set(pu, "magnetVisual", MagnetVisual(go.transform));
-            Set(pu, "droneVisual", DroneVisual(go.transform));
+            Set(pu, "droneVisual", DroneVisual(go.transform, visual));
             Set(pu, "doubleTipVisual", TipVisual(go.transform));
 
             // Map abilities on E: snowboard (Frostbite), rocket (Zero-G). Punch lives on the PlayerController.
             var ab = go.AddComponent<MapAbilities>();
             SetMask(ab, "groundMask", 1 << groundLayer);
+            // The plane (Zero-G): faster, longer, quick to recharge; the courier disappears while it flies.
+            Set(ab, "rocketSpeedMultiplier", 1.4f);
+            Set(ab, "rocketDuration", 4f);
+            Set(ab, "rocketCooldown", 0.5f);
 
             // Mixamo clips on the rigged courier (run / slide / jump / punch / board), if he's the rigged one.
             var animator = visual.GetComponentInChildren<Animator>();
@@ -751,6 +784,8 @@ namespace DeliveryDriver.EditorTools
                 Set(pa, "animator", animator);
                 Set(pa, "player", pc);
                 Set(pa, "abilities", ab);
+                Set(pa, "powerUps", pu);   // Hangs from the drone during Express Drone Lift.
+                // Kick / Idle / Jump / Hang etc. are Courier.controller states (DevMapBuilder.Models CourierStates).
             }
             // Real models (Art/Gear/Gear_Snowboard.glb, Gear_Rocket.glb) when they're in the project; greybox cubes otherwise.
             var board = FxRoot(go.transform, "FX_Snowboard");
@@ -827,18 +862,82 @@ namespace DeliveryDriver.EditorTools
             return t;
         }
 
-        /// <summary>Espresso Overdrive: white speed lines streaming behind the driver.</summary>
+        /// <summary>The car the courier turns into during Espresso Overdrive (Art/Vehicles/Vehicle_{EspressoCar}.glb).</summary>
+        private const string EspressoCar = "Cubara";
+        private const string ShieldGlb = GearDir + "/Gear_Shield.glb";
+
+        /// <summary>
+        /// Espresso Overdrive: the courier becomes a car (he's hidden by BodyVisibility while it's on), with white
+        /// speed lines streaming behind it. Without the car model: the speed lines and a coffee cup over his head.
+        /// </summary>
         private static GameObject EspressoVisual(Transform player)
         {
             var root = FxRoot(player, "FX_Espresso");
-            foreach (var (x, y, z) in new[] { (-0.55f, 0.5f, -1.3f), (0.55f, 0.5f, -1.7f), (-0.45f, 1.4f, -1.9f), (0.45f, 1.3f, -1.4f), (0f, 1.9f, -1.6f) })
-                Prim(PrimitiveType.Cube, "SpeedLine", root, new Vector3(x, y, z), new Vector3(0.05f, 0.05f, 1.8f), "SpeedLine");
-            Prim(PrimitiveType.Cube, "Cup", root, new Vector3(0f, 2.05f, 0f), new Vector3(0.22f, 0.2f, 0.22f), "Espresso");
+            var car = ModelInstance($"{VehicleDir}/Vehicle_{EspressoCar}.glb", root, "Model_" + EspressoCar);
+            float back = -1.3f;
+            if (car != null)
+            {
+                // Vehicles face the player (-Z): turn it to drive forward (+Z), 4 m long, wheels on the ground.
+                car.transform.localRotation = Quaternion.Euler(0f, 180f, 0f) * car.transform.localRotation;
+                var b = BoundsIn(car, root);
+                car.transform.localScale *= 4f / Mathf.Max(b.size.z, 1e-4f);
+                b = BoundsIn(car, root);
+                car.transform.localPosition -= new Vector3(b.center.x, b.min.y, b.center.z - 0.3f);
+                SolidMaterials(car);
+                back = BoundsIn(car, root).min.z - 0.2f;
+            }
+            else Prim(PrimitiveType.Cube, "Cup", root, new Vector3(0f, 2.05f, 0f), new Vector3(0.22f, 0.2f, 0.22f), "Espresso");
+            foreach (var (x, y, z) in new[] { (-0.55f, 0.5f, 0f), (0.55f, 0.5f, -0.4f), (-0.45f, 1.2f, -0.6f), (0.45f, 1.1f, -0.1f), (0f, 1.5f, -0.3f) })
+                Prim(PrimitiveType.Cube, "SpeedLine", root, new Vector3(x, y, back + z - 0.9f), new Vector3(0.05f, 0.05f, 1.8f), "SpeedLine");
             return root.gameObject;
         }
 
-        /// <summary>Bubble Wrap Shield: a pale-blue wire frame around the driver (12 thin edge bars).</summary>
-        private static GameObject ShieldVisual(Transform player)
+        /// <summary>A FollowTarget on `go`: it sits at the average of `bones`, offset / turned in `reference`'s space.</summary>
+        private static void Follow(GameObject go, Transform reference, Vector3 offset, Vector3 euler, BodyVisibility hideWith, params Transform[] bones)
+        {
+            var f = go.AddComponent<FollowTarget>();
+            var so = new SerializedObject(f);
+            var arr = so.FindProperty("targets");
+            arr.arraySize = bones.Length;
+            for (int i = 0; i < bones.Length; i++) arr.GetArrayElementAtIndex(i).objectReferenceValue = bones[i];
+            so.FindProperty("reference").objectReferenceValue = reference;
+            so.FindProperty("offset").vector3Value = offset;
+            so.FindProperty("euler").vector3Value = euler;
+            so.FindProperty("hideWith").objectReferenceValue = hideWith;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        /// <summary>
+        /// Bubble Wrap Shield: the round shield (Art/Gear/Gear_Shield.glb) strapped to the courier's back, its face
+        /// toward the chase camera, riding his upper spine; hidden while he's the car / in the plane. Without the
+        /// model or the rig: a pale-blue wire frame around him.
+        /// </summary>
+        private static GameObject ShieldVisual(Transform player, Transform visual, BodyVisibility bodyVis)
+        {
+            var spine = FindBone(visual, "mixamorig:Spine2");
+            if (spine != null && HasModel(ShieldGlb))
+            {
+                var fx = FxRoot(player, "FX_Shield");
+                var holder = new GameObject("ShieldOnBack");
+                holder.transform.SetParent(fx, false);
+                var model = ModelInstance(ShieldGlb, holder.transform, "Model_Shield", shadows: false);
+                if (model != null)
+                {
+                    SolidMaterials(model);
+                    var b = BoundsIn(model, holder.transform);
+                    model.transform.localScale *= 0.85f * CharacterHeight / 2.25f / Mathf.Max(b.size.x, b.size.y, 1e-4f);
+                    b = BoundsIn(model, holder.transform);
+                    model.transform.localPosition -= b.center;   // Centred on the holder.
+                    // On his back: behind the upper spine (he faces +Z), a little low so it covers the backpack area.
+                    Follow(holder, visual, new Vector3(0f, -0.05f, -0.3f) * (CharacterHeight / 2.25f), Vector3.zero, bodyVis, spine);
+                    return fx.gameObject;
+                }
+                Object.DestroyImmediate(fx.gameObject);
+            }
+            return WireShield(player);
+        }
+
+        private static GameObject WireShield(Transform player)
         {
             var root = FxRoot(player, "FX_BubbleWrap");
             Vector3 size = new Vector3(1.4f, 2.3f, 1.4f), c = new Vector3(0f, 1.05f, 0.05f);
@@ -870,8 +969,37 @@ namespace DeliveryDriver.EditorTools
             return root.gameObject;
         }
 
-        /// <summary>Express Drone Lift: a quad-rotor above the driver with two tether lines.</summary>
-        private static GameObject DroneVisual(Transform player)
+        /// <summary>
+        /// Express Drone Lift: the delivery drone (Art/Hazards/Hazard_Drone.glb) the courier hangs from, following his
+        /// hands (PlayerAnimator plays Jump To Hang while it's on). Without the model or the rig: a greybox quad-rotor
+        /// over his head with two tether lines.
+        /// </summary>
+        private static GameObject DroneVisual(Transform player, Transform visual)
+        {
+            var left = FindBone(visual, "mixamorig:LeftHand");
+            var right = FindBone(visual, "mixamorig:RightHand");
+            if (left != null && right != null && HasModel(DroneGlb))
+            {
+                var fx = FxRoot(player, "FX_Drone");
+                var holder = new GameObject("DroneOverHands");
+                holder.transform.SetParent(fx, false);
+                var model = ModelInstance(DroneGlb, holder.transform, "Model_Drone", shadows: true);
+                if (model != null)
+                {
+                    var b = BoundsIn(model, holder.transform);
+                    model.transform.localScale *= 1.3f / Mathf.Max(b.size.x, 1e-4f);   // 1.3 m across.
+                    b = BoundsIn(model, holder.transform);
+                    // Its underside (the grab bar / landing legs) at the holder: right in his hands.
+                    model.transform.localPosition -= new Vector3(b.center.x, b.min.y, b.center.z);
+                    Follow(holder, visual, new Vector3(0f, 0.02f, 0f), Vector3.zero, null, left, right);
+                    return fx.gameObject;
+                }
+                Object.DestroyImmediate(fx.gameObject);
+            }
+            return GreyboxDrone(player);
+        }
+
+        private static GameObject GreyboxDrone(Transform player)
         {
             var root = FxRoot(player, "FX_Drone");
             Prim(PrimitiveType.Cube, "Body", root, new Vector3(0f, 2.9f, 0f), new Vector3(0.7f, 0.18f, 0.7f), "Drone");
@@ -1231,9 +1359,9 @@ namespace DeliveryDriver.EditorTools
             {
                 t.themeId = "zero_g_strip_mall"; t.displayName = "Zero-G Strip Mall"; t.subtitle = "Orbit & Overcharge";
                 t.mechanicName = "High-Float Leap";
-                t.mechanicDescription = "About twice the jump height, long hang time, slow descent.";
+                t.mechanicDescription = "Much higher jumps, long hang time, slow descent.";
                 t.unlockCost = 1000;
-                t.movement.jumpHeightMultiplier = 2f; t.movement.airtimeMultiplier = 1.7f;
+                t.movement.jumpHeightMultiplier = 1.55f; t.movement.airtimeMultiplier = 1.7f;   // 2.2 m x 1.55 = 3.4 m: still under the 3.6 m blocks.
                 t.movement.fallGravityMultiplier = 0.45f; t.movement.maxFallSpeedMultiplier = 0.5f;
                 t.groundColor = new Color(0.35f, 0.3f, 0.45f); t.skyColor = new Color(0.04f, 0.03f, 0.1f);
                 t.fogColor = new Color(0.08f, 0.05f, 0.18f); t.fogDensity = 0.004f;

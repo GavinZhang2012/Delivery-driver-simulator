@@ -393,6 +393,193 @@ def mystery():
     print(f"GEAR Pickup_Mystery: {tris(o)} tris, size {[round(x, 2) for x in (hi - lo)]}")
 
 
+def exclaim():
+    """
+    The next-house marker, built from scratch -> <out>/Marker_Exclaim.glb (<src> unused, pass "-"): a chunky
+    glowing orange "!" (rounded, tapered bar over a ball).
+    1.3 m tall, origin at its centre (the beacon bobs and spins it).
+    """
+    reset()
+    def mat(name, rgb, glow):
+        m = bpy.data.materials.new(name); m.use_nodes = True
+        b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        b.inputs["Base Color"].default_value = (*rgb, 1); b.inputs["Roughness"].default_value = 0.35
+        if glow:
+            b.inputs["Emission Color"].default_value = (*rgb, 1); b.inputs["Emission Strength"].default_value = glow
+        return m
+    fill = mat("ExclaimOrange", (1.0, 0.45, 0.05), 2.0)
+    parts = []
+    def bar(scale, m):
+        bpy.ops.mesh.primitive_cone_add(vertices=32, radius1=0.12 * scale, radius2=0.19 * scale, depth=0.8 * scale, location=(0, 0, 0.25))
+        o = bpy.context.active_object
+        bpy.ops.object.shade_smooth()
+        bv = o.modifiers.new("Round", "BEVEL"); bv.width = 0.05 * scale; bv.segments = 4
+        o.data.materials.append(m); parts.append(o)
+        bpy.ops.mesh.primitive_uv_sphere_add(radius=0.14 * scale, location=(0, 0, -0.43), segments=32, ring_count=16)
+        d = bpy.context.active_object; bpy.ops.object.shade_smooth(); d.data.materials.append(m); parts.append(d)
+    bar(1.0, fill)   # Round from every side, so it reads the same however the camera sees it.
+    o = bake_and_join(parts, "Exclaim")
+    drop_everything_but([o])
+    lo, hi = bounds(o)
+    transform(o, mathutils.Matrix.Translation(-(lo + hi) / 2))
+    bpy.ops.object.select_all(action="DESELECT"); o.select_set(True); bpy.context.view_layer.objects.active = o
+    bpy.ops.export_scene.gltf(filepath=os.path.join(OUT, "Marker_Exclaim.glb"), export_format="GLB", use_selection=True,
+                              export_apply=True, export_animations=False, export_yup=True, export_cameras=False, export_lights=False)
+    lo, hi = bounds(o)
+    print(f"GEAR Marker_Exclaim: {tris(o)} tris, size {[round(x, 2) for x in (hi - lo)]}")
+
+
+def base_image(o):
+    """(material, image texture node) feeding Base Color on the object's first material."""
+    m = o.data.materials[0]
+    bsdf = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    link = next(l for l in m.node_tree.links if l.to_socket == bsdf.inputs["Base Color"])
+    node = link.from_node
+    while node.type != "TEX_IMAGE":   # Skip any mix / colour nodes in between.
+        node = next(l.from_node for l in m.node_tree.links if l.to_node == node)
+    return m, node
+
+
+def recolor_shirt(o, rgb, name):
+    """
+    Repaints the grey T-shirt: texels that are unsaturated and not dark (the shirt; skin is warm, the jeans blue,
+    hair dark) take `rgb`, keeping their shading. Writes a new image and points the material at it.
+    """
+    import numpy as np
+    m, node = base_image(o)
+    src = node.image
+    w, h = src.size
+    px = np.array(src.pixels[:], dtype=np.float32).reshape(-1, 4)
+    rgbx = px[:, :3]
+    mx, mn = rgbx.max(1), rgbx.min(1)
+    sat = (mx - mn) / np.maximum(mx, 1e-4)
+    lum = rgbx @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+    mask = np.clip((0.2 - sat) / 0.08, 0, 1) * np.clip((lum - 0.25) / 0.1, 0, 1)
+    # Only where the texture lands on the shirt's part of the body (hips to collar): the pale face highlights
+    # and the white sneakers are just as grey. Rasterise those faces' UV triangles into a texel mask.
+    me = o.data
+    zs = [v.co.z for v in me.vertices]; z0, H = min(zs), max(zs) - min(zs)
+    region = np.zeros((h, w), dtype=bool)
+    uv = me.uv_layers.active.data
+    for poly in me.polygons:
+        zc = sum(me.vertices[i].co.z for i in poly.vertices) / len(poly.vertices) - z0
+        if not (0.47 * H < zc < 0.84 * H): continue
+        pts = [(uv[li].uv.x * w, uv[li].uv.y * h) for li in poly.loop_indices]
+        for k in range(1, len(pts) - 1):
+            (ax, ay), (bx, by), (cx, cy) = pts[0], pts[k], pts[k + 1]
+            x0, x1 = int(max(0, min(ax, bx, cx))), int(min(w - 1, max(ax, bx, cx)) + 1)
+            y0, y1 = int(max(0, min(ay, by, cy))), int(min(h - 1, max(ay, by, cy)) + 1)
+            if x1 <= x0 or y1 <= y0: continue
+            X, Y = np.meshgrid(np.arange(x0, x1) + 0.5, np.arange(y0, y1) + 0.5)
+            d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+            if abs(d) < 1e-9: continue
+            l1 = ((by - cy) * (X - cx) + (cx - bx) * (Y - cy)) / d
+            l2 = ((cy - ay) * (X - cx) + (ax - cx) * (Y - cy)) / d
+            inside = (l1 >= -0.02) & (l2 >= -0.02) & (1 - l1 - l2 >= -0.02)
+            region[y0:y1, x0:x1] |= inside
+    for _ in range(2):   # Grow 2 texels so island edges don't keep a grey seam.
+        g = region.copy()
+        g[1:, :] |= region[:-1, :]; g[:-1, :] |= region[1:, :]; g[:, 1:] |= region[:, :-1]; g[:, :-1] |= region[:, 1:]
+        region = g
+    mask *= region.ravel()
+    shade = lum / max(float(np.median(lum[mask > 0.9])) if (mask > 0.9).any() else 0.6, 1e-3)
+    tinted = np.clip(np.array(rgb, dtype=np.float32)[None, :] * shade[:, None], 0, 1)
+    rgbx[:] = rgbx * (1 - mask[:, None]) + tinted * mask[:, None]
+    img = bpy.data.images.new(name, w, h, alpha=True)
+    img.pixels.foreach_set(px.ravel())
+    img.pack()
+    node.image = img
+    print(f"GEAR {name}: repainted {100 * float((mask > 0.5).mean()):.1f}% of the texture")
+
+
+def feminise(o, H):
+    """Woman: softer, narrower jaw and chin, slightly narrower shoulders, slightly wider hips, long hair."""
+    import bmesh
+    me = o.data
+    vs = [v.co for v in me.vertices]
+    head = [v for v in vs if v.z > 0.87 * H]
+    hx = sum(v.x for v in head) / len(head); hy = sum(v.y for v in head) / len(head)
+    def band(z, lo, hi):   # 0 outside, 1 in the middle, smooth edges.
+        if z <= lo or z >= hi: return 0.0
+        t = (z - lo) / (hi - lo); return math.sin(t * math.pi)
+    for v in me.vertices:
+        c = v.co
+        # Jaw + chin (lower face): pull in sideways and a touch back.
+        j = band(c.z, 0.855 * H, 0.925 * H)
+        if j and c.y < hy:   # Front half of the head.
+            c.x = hx + (c.x - hx) * (1 - 0.14 * j)
+            c.y = hy + (c.y - hy) * (1 - 0.06 * j)
+        # Shoulders / upper chest a little narrower, fading out down the arms.
+        s = band(c.z, 0.62 * H, 0.86 * H)
+        c.x *= 1 - 0.06 * s
+        # Hips a little wider.
+        hp = band(c.z, 0.44 * H, 0.6 * H)
+        c.x *= 1 + 0.05 * hp
+    me.update()
+
+    lo, hi = bounds(o)
+    head = [o.matrix_world @ v.co for v in me.vertices if v.co.z > 0.87 * H]
+    top = max(v.z for v in head)
+    r = (max(v.x for v in head) - min(v.x for v in head)) / 2
+    hz = top - r * 1.05                     # Centre of the skull.
+    hair = bpy.data.materials.new("Hair"); hair.use_nodes = True
+    b = next(n for n in hair.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    b.inputs["Base Color"].default_value = (0.09, 0.05, 0.03, 1); b.inputs["Roughness"].default_value = 0.55
+    parts = []
+    # Long hair as ONE shell: a dome just over the skull whose lower half falls straight down past the ears to
+    # the shoulders (flaring a little), open at the face and the front of the neck.
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=1, segments=40, ring_count=24)
+    shell = bpy.context.active_object
+    bm = bmesh.new(); bm.from_mesh(shell.data)
+    cut = []
+    fall = r * 2.5                           # Skull centre to the ends of the hair (about the shoulders).
+    for v in bm.verts:
+        x, y, z = v.co
+        if z < -0.97 or (y < -0.3 and z < 0.32): cut.append(v); continue   # Bottom pole; face + throat opening.
+        if z >= 0:
+            v.co = Vector((x * r * 1.13, y * r * 1.1, z * r * 1.2))
+        else:
+            t = -z
+            hl = max((x * x + y * y) ** 0.5, 1e-4)
+            k = 1 + 0.15 * t                 # Flares out toward the ends.
+            v.co = Vector((x / hl * r * 1.13 * k, y / hl * r * 1.1 * k, -t * fall))
+    bmesh.ops.delete(bm, geom=cut, context="VERTS"); bm.to_mesh(shell.data); bm.free()
+    shell.location = (hx, hy + r * 0.06, hz + r * 0.05)
+    sol = shell.modifiers.new("Solid", "SOLIDIFY"); sol.thickness = 0.014
+    shell.modifiers.new("Smooth", "SUBSURF").levels = 1   # Softens the stepped edge round the face.
+    parts.append(shell)
+    for p in parts: p.data.materials.append(hair)
+    hair_obj = bake_and_join(parts, "Hair")
+    return hair_obj
+
+
+def people():
+    """
+    <sample (1).glb> -> Prop_Person_Man_A/B/C.glb, Prop_Person_Woman_A/B.glb: street extras. Men 1.78 m,
+    women 1.65 m; each a different shirt colour. Turned to face Blender -X (= Unity +X: the road, from the
+    LEFT sidewalk, like every Prop_*), grounded. Static (no rig): they stand and watch you go by.
+    """
+    variants = [("Man_A", False, (0.62, 0.08, 0.08)), ("Man_B", False, (0.1, 0.36, 0.2)), ("Man_C", False, (0.12, 0.18, 0.45)),
+                ("Woman_A", True, (0.85, 0.35, 0.55)), ("Woman_B", True, (0.95, 0.75, 0.2))]
+    for name, woman, shirt in variants:
+        reset(); load(SRC)
+        o = bake_and_join(meshes(), "Person")
+        drop_everything_but([o])
+        ground(o)
+        lo, hi = bounds(o); H = hi.z - lo.z
+        recolor_shirt(o, shirt, "Shirt_" + name)
+        if woman:
+            hair = feminise(o, H)
+            bpy.ops.object.select_all(action="DESELECT"); o.select_set(True); hair.select_set(True)
+            bpy.context.view_layer.objects.active = o
+            bpy.ops.object.join()
+            o = bpy.context.view_layer.objects.active
+        scale_height(o, 1.65 if woman else 1.78)
+        transform(o, mathutils.Matrix.Rotation(-math.pi / 2, 4, "Z"))   # Face -X (Unity +X).
+        ground(o)
+        export(o, "Prop_Person_" + name, 1024)
+
+
 def wire_pbr(objs, name, files):
     """One new material from loose texture files {socket: filename in TEX} on every mesh in objs."""
     mat = bpy.data.materials.new(name); mat.use_nodes = True
@@ -446,6 +633,42 @@ def drum():
     transform(o, mathutils.Matrix.Translation(-(lo + hi) / 2))         # Centred: it spins about its middle.
     transform(o, mathutils.Matrix.Scale(1 / (hi.z - lo.z), 4))
     export(o, "Hazard_TrafficDrum", 1024)
+
+
+def shield():
+    """
+    <Sheild_Stager.glb> -> Gear_Shield.glb: the round shield the courier carries on his back (Bubble Wrap power-up).
+    Front turned to face BACKWARDS (Blender +Y = Unity -Z: the chase camera sees it), the hollow centre filled with
+    a metal boss (the source is a cut-away stager model), centred, 1 m across.
+    """
+    reset(); load(SRC)
+    o = bake_and_join(meshes(), "Shield")
+    drop_everything_but([o])
+    transform(o, mathutils.Matrix.Rotation(math.pi, 4, "Z"))     # Front (-Y in the source) -> +Y.
+    lo, hi = bounds(o)
+    transform(o, mathutils.Matrix.Translation(-(lo + hi) / 2))
+    lo, hi = bounds(o)
+    transform(o, mathutils.Matrix.Scale(1 / max(hi.x - lo.x, hi.z - lo.z), 4))
+    lo, hi = bounds(o)
+    t = hi.y - lo.y
+    # The boss: a flattened metal dome over the centre hole, bulging out of the front.
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=0.17, location=(0, 0, 0))
+    boss = bpy.context.active_object
+    boss.scale = (1, 0.45, 1)
+    bpy.ops.object.shade_smooth()
+    bpy.ops.object.transform_apply(scale=True)
+    mat = bpy.data.materials.new("Boss")
+    mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (0.55, 0.56, 0.58, 1)
+    bsdf.inputs["Metallic"].default_value = 0.8
+    bsdf.inputs["Roughness"].default_value = 0.35
+    boss.data.materials.append(mat)
+    bpy.ops.object.select_all(action="DESELECT")
+    boss.select_set(True); o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+    bpy.ops.object.join()
+    export(o, "Gear_Shield", 1024)
 
 
 def plane():
@@ -511,7 +734,183 @@ def skateramp():
     drop_everything_but([o])
     face_rise_forward(o)
     ground(o)
+    straighten_rise(o)
     export(o, "Prop_SkateRamp", 1024)
+
+
+def straighten_rise(o, bins=48):
+    """
+    Bends a curved ramp (rising toward -Y) so its riding surface is a straight slope from the ground at the back
+    to the full height at the front: the shape of the game's Wedge() collider, so the courier rides ON the ramp
+    instead of floating over a quarter-pipe's dip. Each vertex's height is scaled by (straight / curve) at its
+    position along the ramp; the sides and underside follow the surface.
+    """
+    me = o.data
+    lo, hi = bounds(o)
+    L, H = hi.y - lo.y, hi.z - lo.z
+    def t_of(y):   # 0 at the back (+Y), 1 at the front (-Y, the top).
+        return min(1.0, max(0.0, (hi.y - y) / L))
+    top = [0.0] * bins
+    for v in me.vertices:
+        w = o.matrix_world @ v.co
+        i = min(bins - 1, int(t_of(w.y) * bins))
+        top[i] = max(top[i], w.z - lo.z)
+    for i in range(1, bins):   # Rising surface: never lower than the slice behind it.
+        top[i] = max(top[i], top[i - 1])
+    inv = o.matrix_world.inverted()
+    for v in me.vertices:
+        w = o.matrix_world @ v.co
+        t = t_of(w.y)
+        f = (t * bins) - 0.5
+        i0 = max(0, min(bins - 1, int(math.floor(f)))); i1 = min(bins - 1, i0 + 1); k = max(0.0, min(1.0, f - i0))
+        curve = top[i0] * (1 - k) + top[i1] * k
+        straight = t * H
+        ratio = min(4.0, straight / max(curve, 0.03 * H))
+        w.z = lo.z + (w.z - lo.z) * ratio
+        v.co = inv @ w
+    me.update()
+    print(f"GEAR straightened the rise: mid-ramp height {top[bins // 2] / H:.2f} -> 0.50 of {H:.2f} m")
+
+
+ARM_PARTS = ("Arm", "ForeArm", "Hand", "Thumb", "Index", "Middle", "Ring", "Pinky")
+
+
+def tidy_weights(mesh, arm, H):
+    """
+    Clean-ups for a scanned body on the Mixamo skeleton (after separate_arms):
+      1. fingers -> hand: a scan's fingers are fused into one lump, so curling finger bones only smears it;
+         the hand moves as one rigid piece;
+      2. collar: nothing below the head joint follows the head (its Head weight goes to the Neck), so turning
+         the head doesn't sweep the shirt collar up round the face;
+      3. backpack: skin well behind the back (between hips and shoulders) rides the upper chest only, so the
+         bag stays on the back instead of sliding round with a shoulder.
+    The model faces Blender -Y, so +Y is behind.
+    """
+    s = H / 1.78
+    B = lambda n: arm.data.bones["mixamorig:" + n].head_local
+    vg = lambda n: mesh.vertex_groups.get("mixamorig:" + n) or mesh.vertex_groups.new(name="mixamorig:" + n)
+    names = {g.index: g.name.replace("mixamorig:", "") for g in mesh.vertex_groups}
+    fingers = {i: ("Left" if n.startswith("Left") else "Right") for i, n in names.items()
+               if any(n.startswith(sd + "Hand" + f) for sd in ("Left", "Right") for f in ("Thumb", "Index", "Middle", "Ring", "Pinky"))}
+    head_z, neck_z = B("Head").z, B("Neck").z
+    collar_hi = neck_z + 0.55 * (head_z - neck_z)
+    head_i = mesh.vertex_groups.get("mixamorig:Head")
+    neck = vg("Neck"); chest = vg("Spine2")
+    spine_y = (B("Spine").y + B("Spine1").y + B("Spine2").y) / 3
+    lo_z, hi_z = B("Hips").z + 0.1 * s, B("LeftArm").z + 0.1 * s
+    n_fing = n_collar = n_bag = 0
+    for v in mesh.data.vertices:
+        p = v.co
+        # 3. Backpack: rigid on the upper chest.
+        if lo_z < p.z < hi_z and p.y - spine_y > 0.17 * s and abs(p.x) < 0.32 * s:
+            for g in list(v.groups):
+                if g.group != chest.index: mesh.vertex_groups[g.group].remove([v.index])
+            chest.add([v.index], 1.0, "REPLACE"); n_bag += 1
+            continue
+        # 1. Fingers into the hand.
+        moved = {"Left": 0.0, "Right": 0.0}
+        for g in list(v.groups):
+            if g.group in fingers and g.weight > 0:
+                moved[fingers[g.group]] += g.weight
+                mesh.vertex_groups[g.group].remove([v.index])
+        for sd, w in moved.items():
+            if w > 0:
+                hand = vg(sd + "Hand")
+                cur = next((g.weight for g in v.groups if g.group == hand.index), 0.0)
+                hand.add([v.index], cur + w, "REPLACE"); n_fing += 1
+        # 2. Collar off the head.
+        # The Head joint sits about mouth level on a scan, so only the lower neck (the collar) lets go of the head,
+        # fading out well below the chin: all of it at the neck joint, none 55% of the way up to the head joint.
+        f = (collar_hi - p.z) / max(collar_hi - neck_z, 1e-4)
+        if head_i is not None and f > 0:
+            f = min(1.0, f)
+            w = next((g.weight for g in v.groups if g.group == head_i.index), 0.0)
+            if w > 0:
+                head_i.add([v.index], w * (1 - f), "REPLACE")
+                cur = next((g.weight for g in v.groups if g.group == neck.index), 0.0)
+                neck.add([v.index], cur + w * f, "REPLACE"); n_collar += 1
+    print(f"GEAR tidy: {n_fing} finger verts -> hand, {n_collar} collar verts off the head, {n_bag} backpack verts -> upper chest")
+
+
+def separate_arms(mesh, arm, H):
+    """
+    For scans whose arms hang against the body (arms-down rest pose, weights already copied):
+      1. each vertex below the shoulders is sorted ARM or BODY by its distance to the arm bones vs the torso /
+         leg bones (each over its typical radius). Arm weights come off body skin and vice versa, so a hand by
+         the hip no longer drags the hip (and hip skin no longer pins the hand);
+      2. faces still bridging arm and body (the scan fused them where they touched) are cut, so nothing
+         stretches into a sheet when the arm swings away.
+    """
+    import bmesh
+    from mathutils.geometry import intersect_point_line
+    s = H / 1.78
+    B = lambda n: arm.data.bones["mixamorig:" + n]
+    def seg_dist(p, a, b):
+        t = max(0.0, min(1.0, intersect_point_line(p, a, b)[1]))
+        return (p - a.lerp(b, t)).length
+    arms = {}
+    for side in ("Left", "Right"):
+        sh, el, wr = B(side + "Arm").head_local, B(side + "ForeArm").head_local, B(side + "Hand").head_local
+        tip = wr + (wr - el).normalized() * 0.18 * s
+        arms[side] = [(sh, el), (el, wr), (wr, tip)]
+    R_SEG = [0.055 * s, 0.05 * s, 0.08 * s]   # Upper arm, forearm, hand (a flat hand is wide: keep all of it on the arm).
+    spine = [B(n).head_local for n in ("Hips", "Spine", "Spine1", "Spine2", "Neck")]
+    torso = list(zip(spine[:-1], spine[1:]))
+    legs = [(B(sd + "UpLeg").head_local, B(sd + "Leg").head_local) for sd in ("Left", "Right")]
+    shoulder_z = min(B("LeftArm").head_local.z, B("RightArm").head_local.z) - 0.04 * s
+    R_ARM, R_TORSO, R_LEG = 0.05 * s, 0.14 * s, 0.09 * s
+
+    groups = {vg.index: vg.name.replace("mixamorig:", "") for vg in mesh.vertex_groups}
+    is_arm_group = lambda n: any(n.startswith(sd + part) for sd in ("Left", "Right") for part in ARM_PARTS)
+    body_keep = ("Spine2", "LeftShoulder", "RightShoulder")
+    arm_side = {}
+    for v in mesh.data.vertices:
+        p = v.co
+        if p.z > shoulder_z: continue
+        side = "Left" if p.x > 0 else "Right"
+        d_arm = min(seg_dist(p, a, b) / r for (a, b), r in zip(arms[side], R_SEG))
+        d_body = min(min(seg_dist(p, a, b) for a, b in torso) / R_TORSO, min(seg_dist(p, a, b) for a, b in legs) / R_LEG)
+        arm_side[v.index] = d_arm < d_body
+    # Whole faces go one way (majority of their corners), then the mesh is RIPPED along the arm/body boundary:
+    # those edges get their own vertices on each side, so the arm comes away cleanly. No face is deleted (holes
+    # showed as "peeled skin") and none stretches into a sheet when the arm lifts off the body.
+    bm = bmesh.new(); bm.from_mesh(mesh.data)
+    bm.verts.ensure_lookup_table()
+    cls = bm.faces.layers.int.new("arm_class")
+    for f in bm.faces:
+        votes = [arm_side[v.index] for v in f.verts if v.index in arm_side]
+        f[cls] = 1 if votes and sum(votes) * 2 > len(votes) else 0
+    seam_edges = [e for e in bm.edges if len(e.link_faces) == 2 and e.link_faces[0][cls] != e.link_faces[1][cls]]
+    if seam_edges: bmesh.ops.split_edges(bm, edges=seam_edges)
+    bm.verts.ensure_lookup_table()
+    below = {v.index for v in bm.verts if v.co.z <= shoulder_z}
+    arm_side = {}
+    for v in bm.verts:
+        if v.index not in below or not v.link_faces: continue
+        arm_side[v.index] = sum(f[cls] for f in v.link_faces) * 2 > len(v.link_faces)
+    bm.faces.layers.int.remove(cls)
+    bm.to_mesh(mesh.data); bm.free(); mesh.data.update()
+    seam = len(seam_edges)
+    stripped = 0
+    for v in mesh.data.vertices:
+        if v.index not in arm_side: continue
+        on_arm = arm_side[v.index]
+        for g in list(v.groups):
+            n = groups[g.group]
+            drop = (not on_arm and is_arm_group(n)) or (on_arm and not is_arm_group(n) and n not in body_keep)
+            if drop and g.weight > 0:
+                mesh.vertex_groups[g.group].remove([v.index]); stripped += 1
+        if not any(g.weight > 0 for g in v.groups):   # Lost everything: the nearest bone of its own kind.
+            p = v.co; side = "Left" if p.x > 0 else "Right"
+            if on_arm:
+                names = [side + "Arm", side + "ForeArm", side + "Hand"]
+                i = min(range(3), key=lambda k: seg_dist(p, *arms[side][k]))
+                n = names[i]
+            else:
+                n = "Spine" if p.z > B("Hips").head_local.z + 0.08 * s else ("LeftUpLeg" if p.x > 0 else "RightUpLeg")
+            vg = mesh.vertex_groups.get("mixamorig:" + n) or mesh.vertex_groups.new(name="mixamorig:" + n)
+            vg.add([v.index], 1.0, "REPLACE")
+    print(f"GEAR arms: {sum(arm_side.values())} arm verts, {stripped} weights stripped, {seam} edges ripped (no faces cut)")
 
 
 def rig():
@@ -522,11 +921,19 @@ def rig():
       2. its arms swung down to his, the dummy baked in that pose, that pose made the rest pose;
       3. the dummy's skin weights copied onto him (nearest surface): robust on a scan, unlike bone heat;
       4. arms swung back up: he is baked into Mixamo's exact T-pose, and the rest pose is T again.
+    Optional 5th / 6th args: the output name (default Character_Courier_Rigged) and a turn in degrees about Z
+    applied first, so the model faces Blender -Y (the street people are exported facing -X: pass 90).
     """
+    out_name = args[4] if len(args) > 4 else "Character_Courier_Rigged"
+    turn = float(args[5]) if len(args) > 5 else 0.0
+    heat = len(args) > 6 and args[6] == "arms"   # 7th arg "arms": separate_arms() (scans whose arms touch the body).
     reset()
     bpy.ops.import_scene.gltf(filepath=SRC)
     courier = bake_and_join(meshes(), "Courier")
     drop_everything_but([courier])
+    if turn:
+        transform(courier, mathutils.Matrix.Rotation(math.radians(turn), 4, "Z"))
+    ground(courier)   # Feet at z = 0 (some models come centred on their middle).
     lo, hi = bounds(courier); H = hi.z - lo.z
 
     before = set(bpy.context.scene.objects)
@@ -594,12 +1001,31 @@ def rig():
     if len(beta) > 1: bpy.ops.object.join()
     dummy = bpy.context.view_layer.objects.active
     courier.parent = None
-    dt = courier.modifiers.new("Weights", "DATA_TRANSFER")
-    dt.object = dummy; dt.use_vert_data = True; dt.data_types_verts = {"VGROUP_WEIGHTS"}
-    dt.vert_mapping = "POLYINTERP_NEAREST"; dt.layers_vgroup_select_src = "ALL"; dt.layers_vgroup_select_dst = "NAME"
+
+    def transfer(target):
+        dt = target.modifiers.new("Weights", "DATA_TRANSFER")
+        dt.object = dummy; dt.use_vert_data = True; dt.data_types_verts = {"VGROUP_WEIGHTS"}
+        dt.vert_mapping = "POLYINTERP_NEAREST"; dt.layers_vgroup_select_src = "ALL"; dt.layers_vgroup_select_dst = "NAME"
+        bpy.ops.object.select_all(action="DESELECT"); target.select_set(True); bpy.context.view_layer.objects.active = target
+        bpy.ops.object.datalayout_transfer(modifier=dt.name)
+        bpy.ops.object.modifier_apply(modifier=dt.name)
+
+    transfer(courier)
+    if heat:
+        separate_arms(courier, arm, H)
+        tidy_weights(courier, arm, H)
+
+    # Hair (the women's added shell) rides the head only: never the arms or shoulders.
+    hair_slot = next((i for i, m in enumerate(courier.data.materials) if m and m.name.startswith("Hair")), None)
+    if hair_slot is not None:
+        head = courier.vertex_groups.get("mixamorig:Head") or courier.vertex_groups.new(name="mixamorig:Head")
+        hair_verts = {vi for p in courier.data.polygons if p.material_index == hair_slot for vi in p.vertices}
+        for vg in courier.vertex_groups:
+            if vg != head: vg.remove(list(hair_verts))
+        head.add(list(hair_verts), 1.0, "REPLACE")
+        print(f"GEAR hair: {len(hair_verts)} verts pinned to the head")
+
     bpy.ops.object.select_all(action="DESELECT"); courier.select_set(True); bpy.context.view_layer.objects.active = courier
-    bpy.ops.object.datalayout_transfer(modifier=dt.name)
-    bpy.ops.object.modifier_apply(modifier=dt.name)
     bpy.ops.object.vertex_group_limit_total(group_select_mode="ALL", limit=4)
     bpy.ops.object.vertex_group_normalize_all(group_select_mode="ALL", lock_active=False)
     unweighted = sum(1 for v in courier.data.vertices if not any(g.weight > 0 for g in v.groups))
@@ -627,12 +1053,29 @@ def rig():
         img.file_format = "PNG"; img.save()
     bpy.ops.object.select_all(action="DESELECT"); arm.select_set(True); courier.select_set(True)
     bpy.context.view_layer.objects.active = arm
-    path = os.path.join(OUT, "Character_Courier_Rigged.fbx")
+    path = os.path.join(OUT, out_name + ".fbx")
     bpy.ops.export_scene.fbx(filepath=path, use_selection=True, object_types={"ARMATURE", "MESH"}, add_leaf_bones=False,
                              bake_anim=False, path_mode="COPY", embed_textures=True, apply_scale_options="FBX_SCALE_ALL")
+    # Unity doesn't reliably wire FBX-embedded textures to the imported materials: also write each material's
+    # base colour image beside the FBX as <out_name>_<material>.png (DevMapBuilder.Solid picks those up).
+    for slot in courier.material_slots:
+        mat = slot.material
+        if mat is None or not mat.use_nodes:
+            continue
+        bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        link = bsdf.inputs["Base Color"].links[0] if bsdf and bsdf.inputs["Base Color"].is_linked else None
+        node = link.from_node if link else None
+        if node is None or node.type != "TEX_IMAGE" or node.image is None:
+            continue
+        png = os.path.join(OUT, f"{out_name}_{mat.name}.png")
+        img = node.image.copy()
+        img.file_format = "PNG"
+        img.filepath_raw = png
+        img.save(filepath=png)
+        print(f"GEAR texture {os.path.basename(png)} {img.size[0]}x{img.size[1]}")
     lo, hi = bounds(courier)
-    print(f"GEAR Character_Courier_Rigged: {tris(courier)} tris, size {[round(x, 2) for x in (hi - lo)]}")
+    print(f"GEAR {out_name}: {tris(courier)} tris, size {[round(x, 2) for x in (hi - lo)]}")
 
 
 {"character": character, "rocket": rocket, "drone": drone, "vehicles": vehicles, "barriers": barriers, "heightbar": heightbar,
- "rig": rig, "mystery": mystery, "drum": drum, "plane": plane, "stairs": stairs, "train": train, "skateramp": skateramp}[JOB]()
+ "rig": rig, "mystery": mystery, "people": people, "exclaim": exclaim, "drum": drum, "plane": plane, "shield": shield, "stairs": stairs, "train": train, "skateramp": skateramp}[JOB]()

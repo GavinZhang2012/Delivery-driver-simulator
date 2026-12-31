@@ -93,10 +93,35 @@ namespace DeliveryDriver.Core
         private void OnEnable() => ChoiceTunnel.MapChosen += OnMapChosen;
         private void OnDisable() => ChoiceTunnel.MapChosen -= OnMapChosen;
 
+        /// <summary>The level picked in the menu (survives Retry / Quit to Menu reloads); -2 = none yet this session.</summary>
+        public static int ChosenTheme { get; private set; } = -2;
+        public const string LastLevelKey = "LastLevel";
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => ChosenTheme = -2;
+
+        /// <summary>The level the run starts on: the menu's pick, else the inspector's Start Theme Index.</summary>
+        public int CurrentStartTheme => ChosenTheme >= -1 ? ChosenTheme : startThemeIndex;
+
+        /// <summary>
+        /// The menu's level select: switches map and re-lays the track from the courier (the world behind the
+        /// menu becomes that level), remembered for Retry and the next launch.
+        /// </summary>
+        public void SelectMap(int index)
+        {
+            if (themes == null || themes.Length == 0) return;
+            index = Mathf.Clamp(index, 0, themes.Length - 1);
+            ChosenTheme = index;
+            PlayerPrefs.SetInt(SaveManager.KeyPrefix + LastLevelKey, index);
+            if (index == ThemeIndex) return;
+            ApplyTheme(index);
+            spawner.Rebuild();
+        }
+
         private void Start()
         {
             player.Crashed += OnCrashed;
-            ApplyTheme(startThemeIndex);
+            ApplyTheme(CurrentStartTheme);
             spawner.Rebuild();   // Lay the run with this map's pool and intro (the spawner may have laid a track before the map was set).
         }
 

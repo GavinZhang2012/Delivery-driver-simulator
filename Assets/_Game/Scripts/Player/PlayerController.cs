@@ -52,7 +52,7 @@ namespace DeliveryDriver.Player
         [SerializeField, Min(0f)] private float sideStepHop = 0.15f;
 
         [Header("Jump")]
-        [SerializeField, Min(0.1f)] private float jumpHeight = 1.7f;
+        [SerializeField, Min(0.1f)] private float jumpHeight = 2.2f;
         [SerializeField, Min(0.05f)] private float timeToApex = 0.36f;
         [Tooltip("Gravity multiplier while falling: snappier landings.")]
         [SerializeField, Min(0.1f)] private float fallGravityMultiplier = 1.5f;
@@ -80,7 +80,7 @@ namespace DeliveryDriver.Player
         [Header("Punch (theme ability)")]
         [SerializeField] private LayerMask punchMask = ~0;
         [SerializeField, Min(0.05f)] private float punchActiveTime = 0.25f;
-        [SerializeField, Min(0f)] private float punchCooldown = 0.35f;
+        [SerializeField, Min(0f)] private float punchCooldown = 0.15f;
         [SerializeField, Min(0.5f)] private float punchReach = 2.4f;
         [Tooltip("Extra reach per m/s of speed (seconds of look-ahead), so fast punches still land.")]
         [SerializeField, Min(0f)] private float punchLeadTime = 0.06f;
@@ -393,6 +393,20 @@ namespace DeliveryDriver.Player
         private float RiseGravity => BaseGravity * gravityMultiplier;
         private float JumpVelocity => BaseGravity * timeToApex * jumpForceMultiplier;  // v = g t
         private float EffFallGravityMultiplier => fallGravityMultiplier * mods.fallGravityMultiplier;
+
+        /// <summary>Seconds a normal jump spends in the air on this map (rise + fall; Zero-G's is much longer).</summary>
+        public float JumpAirTime
+        {
+            get
+            {
+                float v = JumpVelocity, g = Mathf.Max(0.01f, RiseGravity);
+                float apex = v * v / (2f * g);
+                return v / g + Mathf.Sqrt(2f * apex / (g * Mathf.Max(0.01f, EffFallGravityMultiplier)));
+            }
+        }
+
+        /// <summary>Seconds a jump spends in the air with no map modifiers (what the jump clip is timed for).</summary>
+        public float NormalJumpAirTime => timeToApex * (1f + 1f / Mathf.Sqrt(Mathf.Max(0.01f, fallGravityMultiplier)));
         private float EffMaxFallSpeed => maxFallSpeed * mods.maxFallSpeedMultiplier;
         private float EffLaneChangeTime => laneChangeTime * mods.laneChangeTimeMultiplier;
 

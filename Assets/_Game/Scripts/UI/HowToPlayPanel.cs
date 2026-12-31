@@ -8,7 +8,8 @@ namespace DeliveryDriver.UI
     /// <summary>
     /// How to Play (uGUI + TextMeshPro), opened from the Title Overlay: the goal, controls, each map's gear
     /// and its timer, parked cars and power-ups, in two columns. The text lives here (Left / Right) so it's
-    /// one place to edit. Esc or Back closes it and returns to the title.
+    /// one place to edit. Esc or Back closes it and returns to the title; "Replay tutorial" shows the beginner
+    /// tutorial (TutorialCoach) again on the next shift.
     /// </summary>
     public class HowToPlayPanel : MonoBehaviour
     {
@@ -16,6 +17,8 @@ namespace DeliveryDriver.UI
         [SerializeField] private TMP_Text leftText;
         [SerializeField] private TMP_Text rightText;
         [SerializeField] private Button backButton;
+        [Tooltip("Shows the beginner tutorial again on the next shift.")]
+        [SerializeField] private Button replayTutorialButton;
 
         public const string Left =
             "<b><color=#FFD933>THE JOB</color></b>\n" +
@@ -51,6 +54,13 @@ namespace DeliveryDriver.UI
             "Coloured gates switch maps. Spend tips in the <b>Shop</b> between shifts.";
 
         public bool IsOpen => panel != null && panel.activeSelf;
+
+        private void ReplayTutorial()
+        {
+            TutorialCoach.ResetProgress();
+            var label = replayTutorialButton != null ? replayTutorialButton.GetComponentInChildren<TMP_Text>() : null;
+            if (label != null) label.text = "Tutorial: next shift";
+        }
         private GameObject returnTo;
 
         private void Awake()
@@ -58,6 +68,7 @@ namespace DeliveryDriver.UI
             if (leftText != null) leftText.text = Left;
             if (rightText != null) rightText.text = Right;
             RunHUD.Hook(backButton, Close);
+            RunHUD.Hook(replayTutorialButton, ReplayTutorial);
             if (panel != null) panel.SetActive(false);
         }
 

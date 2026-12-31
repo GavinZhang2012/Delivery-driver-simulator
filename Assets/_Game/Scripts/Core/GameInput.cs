@@ -15,6 +15,7 @@ namespace DeliveryDriver.Core
     ///   Punch (Main Street) E, F, left mouse
     ///   Restart             R            Debug theme switch  1 / 2 / 3
     ///   Pause / resume      Esc, P
+    ///   Skip the tutorial   Tab (first shift only)
     /// </summary>
     public static class GameInput
     {
@@ -37,6 +38,8 @@ namespace DeliveryDriver.Core
         public static bool PunchPressed => Play(Down(KeyCode.E) || Down(KeyCode.F) || (Input.GetMouseButtonDown(0) && !PointerOverUI));
         public static bool RestartPressed => Down(KeyCode.R);
         public static bool PausePressed => Down(KeyCode.Escape) || Down(KeyCode.P);
+        /// <summary>Tab: skip the first-run tutorial.</summary>
+        public static bool SkipTutorialPressed => Play(Down(KeyCode.Tab));
 
         /// <summary>True while the mouse is over a uGUI element (so clicking Pause doesn't also punch).</summary>
         public static bool PointerOverUI =>

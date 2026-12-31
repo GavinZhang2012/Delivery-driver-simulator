@@ -34,12 +34,12 @@ namespace DeliveryDriver.Player
         [SerializeField, Min(0f)] private float snowboardCooldown = 3f;
         [SerializeField] private GameObject snowboardVisual;
 
-        [Header("Rocket (Zero-G)")]
-        [Tooltip("x Run speed while the rocket burns. 1 = the rocket is only for the launch pads.")]
-        [SerializeField, Min(1f)] private float rocketSpeedMultiplier = 1f;
-        [Tooltip("Seconds the rocket stays lit after E: reach a launch pad's lip inside this window. Press E just before the pad.")]
-        [SerializeField, Min(0.1f)] private float rocketDuration = 2f;
-        [SerializeField, Min(0f)] private float rocketCooldown = 1f;
+        [Header("Rocket / plane (Zero-G)")]
+        [Tooltip("x Run speed while the plane flies.")]
+        [SerializeField, Min(1f)] private float rocketSpeedMultiplier = 1.4f;
+        [Tooltip("Seconds the plane lasts after E (launch pads fire you over the force field while it's on).")]
+        [SerializeField, Min(0.1f)] private float rocketDuration = 4f;
+        [SerializeField, Min(0f)] private float rocketCooldown = 0.5f;
         [SerializeField] private GameObject rocketVisual;
 
         [Header("Feel")]
@@ -232,6 +232,11 @@ namespace DeliveryDriver.Player
         {
             if (snowboardVisual != null) snowboardVisual.SetActive(OnSnowboard);
             if (rocketVisual != null) rocketVisual.SetActive(RocketOn);
+            // On the plane the courier disappears (he's inside it).
+            if (body == null) body = GetComponent<BodyVisibility>();
+            if (body != null) body.SetHidden("plane", RocketOn);
         }
+
+        private BodyVisibility body;
     }
 }

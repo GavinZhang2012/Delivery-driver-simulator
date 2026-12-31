@@ -692,7 +692,7 @@ namespace DeliveryDriver.EditorTools
         /// <summary>Main Street's full-width breakable barrier (hidden on maps without Punch).</summary>
         private static void PunchWall(Chunk c, float z)
         {
-            var wall = Box("BreakableBarrier", c.Obstacles, new Vector3(0f, 1.3f, z), new Vector3(LaneWidth * 3f + 0.6f, 2.6f, 0.6f), "Breakable", obstacleLayer);
+            var wall = Box("BreakableBarrier", c.Obstacles, new Vector3(0f, 2.1f, z), new Vector3(LaneWidth * 3f + 0.6f, 4.2f, 0.6f), "Breakable", obstacleLayer);   // 4.2 m: too tall to jump, punch it.
             Reason(wall.AddComponent<BreakableBarrier>(), "Failed to punch through a load-bearing plot device");
             SkinPunchWall(wall);   // A row of concrete T-wall slabs (green box if the models are missing).
         }

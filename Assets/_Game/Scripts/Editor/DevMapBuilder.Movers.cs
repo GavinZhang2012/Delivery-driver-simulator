@@ -8,9 +8,9 @@ namespace DeliveryDriver.EditorTools
     /// More moving hazards, each with its own look per map, using the usual colour code
     /// (ORANGE = jump, CYAN = slide) plus a MAGENTA stripe that means "this one moves":
     ///
-    ///   Roller    rolls down a lane at you; jump it        drum / snowball / moon rock
-    ///   Flyer     flies down a lane at head height; slide  drone / blown-off sign / space junk
-    ///   Crosser   rolls ACROSS all three lanes; jump it    low car (vehicle pack) / sled / hover-cart
+    ///   Roller    rolls down a lane at you; jump it        traffic drums on every map (greybox drum / snowball / rock without the model)
+    ///   Flyer     flies down a lane at head height; slide  the delivery drone on every map (greybox drone / sign / junk without it)
+    ///   Crosser   rolls ACROSS all three lanes; jump it    a car (vehicle pack) on every map (greybox car / sled / hover-cart without it)
     ///
     /// Same rules as the rest: every sweep stays inside z 4..36, nothing else sits in a roller's or
     /// flyer's lane along its path, Frostbite stays straight-line and Zero-G never puts two
@@ -151,10 +151,10 @@ namespace DeliveryDriver.EditorTools
             Set(h, "driveSpeed", speed);
             Set(h, "passBy", (int)MovingHazard.PassBy.JumpOver);
 
-            // The rolling part: a drum lying across the lane (Frostbite / Zero-G: a ball) with magenta "moving" stripes.
+            // The rolling part: two traffic drums (greybox without the model: a drum, or a ball on Frostbite / Zero-G).
             var spin = new GameObject("Spinner").transform;
             spin.SetParent(h.transform, false);
-            if (map == MoverMS && TrafficDrums(spin, ObstacleWidth * 0.92f, D)) { }   // Two orange traffic drums.
+            if (TrafficDrums(spin, ObstacleWidth * 0.92f, D)) { }   // Two orange traffic drums (every map).
             else if (map == MoverMS)
             {
                 Prim(PrimitiveType.Cylinder, "Drum", spin, Vector3.zero, new Vector3(D, ObstacleWidth * 0.46f, D), "Low").transform.localRotation = Quaternion.Euler(0f, 0f, 90f);
@@ -178,16 +178,19 @@ namespace DeliveryDriver.EditorTools
         /// <summary>Flies down `lane` at head height (1.1..2.3 m, like a duck sign) toward you: slide under it.</summary>
         private static void Flyer(Chunk c, int map, int lane, float z, float travel, float speed = 8f)
         {
-            var h = MoverRoot(c, FlyerName[map], new Vector3(LX(lane), 1.7f, z), new Vector3(ObstacleWidth, 1.2f, 1f), FlyerReason[map]);
+            // Hit box 1.45..2.65 m: up where a drone flies, but its underside still below the 1.8 m standing courier
+            // (slide under it; the 0.8 m slide clears it with room to spare).
+            var h = MoverRoot(c, FlyerName[map], new Vector3(LX(lane), 2.05f, z), new Vector3(ObstacleWidth, 1.2f, 1f), FlyerReason[map]);
             Set(h, "travel", travel);
             Set(h, "driveSpeed", speed);
             Set(h, "passBy", (int)MovingHazard.PassBy.SlideUnder);
             var t = h.transform;
 
+            // The delivery drone (Art/Hazards/Hazard_Drone.glb) on every map. Big: a bit wider than its lane's hit box.
+            if (DroneModel(h, ObstacleWidth * 1.3f)) return;
             switch (map)
             {
-                case MoverMS:   // A delivery drone (Art/Hazards/Hazard_Drone.glb, else body, four rotors, a magenta eye).
-                    if (DroneModel(h, ObstacleWidth * 0.85f)) break;
+                case MoverMS:   // Greybox drone: body, four rotors, a magenta eye.
                     Prim(PrimitiveType.Cube, "Body", t, new Vector3(0f, -0.15f, 0f), new Vector3(1.4f, 0.6f, 0.9f), "High");
                     foreach (float x in new[] { -0.95f, 0.95f })
                     {
@@ -220,8 +223,8 @@ namespace DeliveryDriver.EditorTools
         private static void Crosser(Chunk c, int map, float z, int fromLane, float speed = 5f)
         {
             int side = fromLane < 0 ? -1 : 1;
-            // Main Street: a low car (roof 1.15 m, like the taxis: jump it or land on it) side-on across the road.
-            bool car = map == MoverMS;
+            // A low car (roof 1.15 m, like the taxis: jump it or land on it) side-on across the road.
+            bool car = CarModelAvailable("Cubara");   // The real car on every map (greybox sled / hover-cart only without it).
             Vector3 size = car ? new Vector3(4.4f, 1.15f, 2f) : new Vector3(2f, 0.9f, 1.4f);
             var h = MoverRoot(c, CrosserName[map], new Vector3(LX(side), size.y * 0.5f, z), size, CrosserReason[map]);
             Set(h, "travel", LaneWidth * 2f);
@@ -231,10 +234,11 @@ namespace DeliveryDriver.EditorTools
             Set(h, "passBy", (int)MovingHazard.PassBy.JumpOver);
             var t = h.transform;
 
+            // A car from the vehicle pack driving side-on, on every map.
+            if (car && CrossingCarModel(h, "Cubara", side)) return;
             switch (map)
             {
-                case MoverMS:   // A car from the vehicle pack driving side-on (else an orange box with a magenta stripe).
-                    if (CrossingCarModel(h, "Cubara", side)) break;
+                case MoverMS:   // Greybox car: an orange box with a magenta stripe.
                     Prim(PrimitiveType.Cube, "Body", t, Vector3.zero, size, "Low");
                     Prim(PrimitiveType.Cube, "Stripe", t, new Vector3(0f, 0f, -size.z * 0.5f - 0.02f), new Vector3(size.x * 0.9f, 0.14f, 0.04f), "Oncoming");
                     break;

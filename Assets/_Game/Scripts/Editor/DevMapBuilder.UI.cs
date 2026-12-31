@@ -1,4 +1,5 @@
 using DeliveryDriver.Core;
+using DeliveryDriver.Player;
 using DeliveryDriver.Track;
 using DeliveryDriver.UI;
 using TMPro;
@@ -51,11 +52,9 @@ namespace DeliveryDriver.EditorTools
             // Shop + Settings are built first (others reference them) but drawn on top (moved last below).
             var settings = BuildSettings(root);
             var shop = BuildShop(root);
-            var howTo = BuildHowToPlay(root);
             BuildRunHud(root, flow, director, settings);
             BuildGameOver(root, flow);
-            BuildTitle(root, flow, shop, settings, howTo);
-            howTo.transform.SetAsLastSibling();
+            BuildTitle(root, flow, shop, settings);
             shop.transform.SetAsLastSibling();
             settings.transform.SetAsLastSibling();   // Last = drawn on top.
         }
@@ -152,12 +151,14 @@ namespace DeliveryDriver.EditorTools
             var left = Text(box, "Left", HowToPlayPanel.Left, 22, TextAlignmentOptions.TopLeft, Ink, new Vector2(0.5f, 1), new Vector2(-415, -120), new Vector2(790, 720));
             var right = Text(box, "Right", HowToPlayPanel.Right, 22, TextAlignmentOptions.TopLeft, Ink, new Vector2(0.5f, 1), new Vector2(415, -120), new Vector2(790, 720));
             left.lineSpacing = right.lineSpacing = 2f;
-            var back = Button(box, "BackButton", "Got it  (Esc)", new Vector2(0.5f, 0), new Vector2(0, 46), new Vector2(340, 70), 30, Accent, dark: true);
+            var back = Button(box, "BackButton", "Got it  (Esc)", new Vector2(0.5f, 0), new Vector2(-190, 46), new Vector2(340, 70), 30, Accent, dark: true);
+            var replay = Button(box, "ReplayTutorialButton", "Replay tutorial", new Vector2(0.5f, 0), new Vector2(190, 46), new Vector2(340, 70), 30, ButtonGrey);
             panel.gameObject.SetActive(false);
             Set(comp, "panel", panel.gameObject);
             Set(comp, "leftText", left);
             Set(comp, "rightText", right);
             Set(comp, "backButton", back);
+            Set(comp, "replayTutorialButton", replay);
             return comp;
         }
 
@@ -168,26 +169,36 @@ namespace DeliveryDriver.EditorTools
             var holder = Stretch(root, "ShopPanel");
             var comp = holder.gameObject.AddComponent<ShopPanel>();
             var panel = Dim(holder, "Panel", new Color(0f, 0f, 0f, 0.35f));
-            var box = Box(panel, "Box", new Vector2(1300, 1000));
-            Text(box, "Header", "TIP SHOP", 60, TextAlignmentOptions.Center, Ink, new Vector2(0.5f, 1), new Vector2(0, -56), new Vector2(1200, 80)).fontStyle = FontStyles.Bold;
-            Text(box, "Sub", "Spend your hard-earned gratuity on questionable performance enhancers. Takes effect next shift.", 24,
-                TextAlignmentOptions.Center, Muted, new Vector2(0.5f, 1), new Vector2(0, -116), new Vector2(1200, 36)).fontStyle = FontStyles.Italic;
-            var wallet = Text(box, "Wallet", "", 34, TextAlignmentOptions.Center, Accent, new Vector2(0.5f, 1), new Vector2(0, -170), new Vector2(1200, 50));
+            var box = Box(panel, "Box", new Vector2(1400, 1040));
+            Text(box, "Header", "TIP SHOP", 60, TextAlignmentOptions.Center, Ink, new Vector2(0.5f, 1), new Vector2(0, -56), new Vector2(1300, 80)).fontStyle = FontStyles.Bold;
+            Text(box, "Sub", "Prices went up. Inflation hits couriers too. Upgrades take effect next shift.", 24,
+                TextAlignmentOptions.Center, Muted, new Vector2(0.5f, 1), new Vector2(0, -116), new Vector2(1300, 36)).fontStyle = FontStyles.Italic;
+            var wallet = Text(box, "Wallet", "", 38, TextAlignmentOptions.Center, Accent, new Vector2(0.5f, 1), new Vector2(0, -170), new Vector2(1300, 50));
 
             var types = new[] { Core.UpgradeType.EspressoDuration, Core.UpgradeType.MagnetRadius, Core.UpgradeType.StartingShield, Core.UpgradeType.BaseTipMultiplier,
                                 Core.UpgradeType.SnowboardWax, Core.UpgradeType.QuickRecharge };
             var rows = new ShopPanel.Row[types.Length];
             for (int i = 0; i < types.Length; i++)
             {
-                float y = 225 - i * 104;   // 6 rows between the wallet line and the Back button.
-                var strip = Rect(box, "Row_" + types[i], new Vector2(0.5f, 0.5f), new Vector2(0, y), new Vector2(1200, 94));
-                strip.gameObject.AddComponent<Image>().color = new Color(0.22f, 0.22f, 0.24f);
-                var row = new ShopPanel.Row { type = types[i] };
-                row.nameText = Text(strip, "Name", "", 32, TextAlignmentOptions.Left, Ink, new Vector2(0, 0.5f), new Vector2(28, 18), new Vector2(640, 44));
+                float y = 245 - i * 118;   // 6 cards between the wallet line and the Back button.
+                var strip = Rect(box, "Row_" + types[i], new Vector2(0.5f, 0.5f), new Vector2(0, y), new Vector2(1300, 108));
+                var card = strip.gameObject.AddComponent<Image>();
+                card.color = new Color(0.22f, 0.22f, 0.24f);
+                var row = new ShopPanel.Row { type = types[i], card = card };
+                row.nameText = Text(strip, "Name", "", 30, TextAlignmentOptions.Left, Ink, new Vector2(0, 0.5f), new Vector2(28, 30), new Vector2(720, 40));
                 row.nameText.fontStyle = FontStyles.Bold;
-                row.effectText = Text(strip, "Effect", "", 24, TextAlignmentOptions.Left, Muted, new Vector2(0, 0.5f), new Vector2(28, -22), new Vector2(640, 36));
-                row.levelText = Text(strip, "Level", "", 30, TextAlignmentOptions.Center, Ink, new Vector2(1, 0.5f), new Vector2(-330, 0), new Vector2(200, 44));
-                row.buyButton = Button(strip, "BuyButton", "Buy", new Vector2(1, 0.5f), new Vector2(-24, 0), new Vector2(260, 70), 28, Accent, dark: true);
+                row.blurbText = Text(strip, "Blurb", "", 21, TextAlignmentOptions.Left, Muted, new Vector2(0, 0.5f), new Vector2(28, 0), new Vector2(720, 30));
+                row.blurbText.fontStyle = FontStyles.Italic;
+                row.effectText = Text(strip, "Effect", "", 24, TextAlignmentOptions.Left, Ink, new Vector2(0, 0.5f), new Vector2(28, -30), new Vector2(720, 34));
+                row.levelText = Text(strip, "Level", "", 24, TextAlignmentOptions.Center, Ink, new Vector2(1, 0.5f), new Vector2(-240, 18), new Vector2(200, 34));
+                row.pips = new Image[5];
+                for (int p = 0; p < row.pips.Length; p++)
+                {
+                    var pip = Rect(strip, "Pip" + p, new Vector2(1, 0.5f), new Vector2(-340 + (p - 2) * 34 + 13, -18), new Vector2(26, 14));
+                    row.pips[p] = pip.gameObject.AddComponent<Image>();
+                    row.pips[p].raycastTarget = false;
+                }
+                row.buyButton = Button(strip, "BuyButton", "Buy", new Vector2(1, 0.5f), new Vector2(-24, 0), new Vector2(240, 72), 28, Accent, dark: true);
                 row.buyLabel = row.buyButton.GetComponentInChildren<TMP_Text>();
                 rows[i] = row;
             }
@@ -209,6 +220,11 @@ namespace DeliveryDriver.EditorTools
                 e.FindPropertyRelative("levelText").objectReferenceValue = rows[i].levelText;
                 e.FindPropertyRelative("buyButton").objectReferenceValue = rows[i].buyButton;
                 e.FindPropertyRelative("buyLabel").objectReferenceValue = rows[i].buyLabel;
+                e.FindPropertyRelative("blurbText").objectReferenceValue = rows[i].blurbText;
+                e.FindPropertyRelative("card").objectReferenceValue = rows[i].card;
+                var pips = e.FindPropertyRelative("pips");
+                pips.arraySize = rows[i].pips.Length;
+                for (int p = 0; p < rows[i].pips.Length; p++) pips.GetArrayElementAtIndex(p).objectReferenceValue = rows[i].pips[p];
             }
             so.ApplyModifiedPropertiesWithoutUndo();
             return comp;
@@ -259,7 +275,9 @@ namespace DeliveryDriver.EditorTools
             var tips = Text(hudRoot, "Tips", "TIPS  0", 46, TextAlignmentOptions.TopRight, Ink, new Vector2(1, 1), new Vector2(-120, -24), new Vector2(520, 60));
             var dist = Text(hudRoot, "Distance", "0 m", 36, TextAlignmentOptions.TopRight, Ink, new Vector2(1, 1), new Vector2(-120, -84), new Vector2(520, 48));
             var score = Text(hudRoot, "Score", "Score 0", 24, TextAlignmentOptions.TopRight, Ink, new Vector2(1, 1), new Vector2(-120, -134), new Vector2(520, 34));
-            var power = Text(hudRoot, "PowerUps", "", 26, TextAlignmentOptions.TopRight, Accent, new Vector2(1, 1), new Vector2(-32, -184), new Vector2(560, 220));
+            // Active power-ups as icons with a timer ring (right under the stats); the gear line below them.
+            bool iconRow = BuildPowerUpIcons(hudRoot, comp);
+            var power = Text(hudRoot, "PowerUps", "", 26, TextAlignmentOptions.TopRight, Accent, new Vector2(1, 1), new Vector2(-32, iconRow ? -312 : -184), new Vector2(560, 220));
             var order = Text(hudRoot, "Order", "", 28, TextAlignmentOptions.Top, Ink, new Vector2(0.5f, 1), new Vector2(0, -22), new Vector2(1100, 44));
             order.fontStyle = FontStyles.Bold;
             var banner = Text(hudRoot, "Banner", "", 48, TextAlignmentOptions.Center, Accent, new Vector2(0.5f, 0.74f), Vector2.zero, new Vector2(1500, 150));
@@ -270,6 +288,7 @@ namespace DeliveryDriver.EditorTools
                 new Color(0.2f, 0.2f, 0.22f, 0.55f));
             BuildTipPopups(hudRoot);
             BuildTipFeed(hudRoot);
+            BuildTutorial(hudRoot, flow);
 
             // Pause panel: dim the road, a small box in the middle.
             var panel = Dim(hud, "PausePanel", new Color(0f, 0f, 0f, 0.55f));
@@ -335,40 +354,221 @@ namespace DeliveryDriver.EditorTools
 
         // ------------------------------------------------------------------ title
 
-        private static void BuildTitle(Transform root, GameFlow flow, ShopPanel shop, SettingsPanel settings, HowToPlayPanel howTo)
+        /// <summary>
+        /// The main menu (TitleOverlay): no backdrop of its own: the 3D street and the courier (front view,
+        /// breathing Idle clip) ARE the background. Splash, Home (Play / Shop / Settings) and the level select.
+        /// </summary>
+        private static void BuildTitle(Transform root, GameFlow flow, ShopPanel shop, SettingsPanel settings)
         {
             var holder = Stretch(root, "TitleOverlay");
             var comp = holder.gameObject.AddComponent<TitleOverlay>();
-            var panel = Dim(holder, "Panel", new Color(0.07f, 0.07f, 0.08f, 0.72f));
-            var content = Stretch(panel, "Content");   // Hidden while How to Play / Shop / Settings is open.
+            var panel = Stretch(holder, "Panel");
+            var left = new Vector2(0f, 0.5f);
 
-            Text(content, "Title", "DELIVERY DRIVER", 112, TextAlignmentOptions.Center, Ink, new Vector2(0.5f, 0.5f), new Vector2(0, 290), new Vector2(1700, 130)).fontStyle = FontStyles.Bold;
-            Text(content, "Subtitle", "S I M U L A T O R", 46, TextAlignmentOptions.Center, Accent, new Vector2(0.5f, 0.5f), new Vector2(0, 205), new Vector2(1700, 60)).fontStyle = FontStyles.Bold;
-            Text(content, "Tagline", "Neither rain, nor ice, nor zero gravity. The package must arrive.", 30, TextAlignmentOptions.Center, Muted, new Vector2(0.5f, 0.5f), new Vector2(0, 140), new Vector2(1600, 46)).fontStyle = FontStyles.Italic;
-            var records = Text(content, "Records", "", 36, TextAlignmentOptions.Center, Ink, new Vector2(0.5f, 0.5f), new Vector2(0, 45), new Vector2(1400, 110));
-            var start = Button(content, "StartButton", "Start Shift", new Vector2(0.5f, 0.5f), new Vector2(0, -90), new Vector2(460, 100), 46, Accent, dark: true);
-            var howToB = Button(content, "HowToPlayButton", "How to Play", new Vector2(0.5f, 0.5f), new Vector2(-480, -200), new Vector2(300, 62), 26, ButtonGrey);
-            var shopB = Button(content, "ShopButton", "Upgrades / Shop", new Vector2(0.5f, 0.5f), new Vector2(-160, -200), new Vector2(300, 62), 26, ButtonGrey);
-            var settingsB = Button(content, "SettingsButton", "Settings", new Vector2(0.5f, 0.5f), new Vector2(160, -200), new Vector2(300, 62), 26, ButtonGrey);
-            var quit = Button(content, "QuitButton", "Clock Out (Quit)", new Vector2(0.5f, 0.5f), new Vector2(480, -200), new Vector2(300, 62), 26, ButtonGrey);
-            Text(content, "Controls", "Enter  start      A / D  lanes      Space  jump      S  slide      E  map gear (punch / snowboard / rocket)      Esc / P  pause",
-                24, TextAlignmentOptions.Center, Muted, new Vector2(0.5f, 0), new Vector2(0, 70), new Vector2(1800, 40));
+            // A dark band down the left for Home / Levels; the courier stands to the right of it.
+            var shade = Rect(panel, "SideShade", Vector2.zero, Vector2.zero, Vector2.zero);
+            shade.anchorMin = Vector2.zero; shade.anchorMax = new Vector2(0.44f, 1f); shade.pivot = Vector2.zero;
+            shade.offsetMin = shade.offsetMax = Vector2.zero;
+            var shadeImg = shade.gameObject.AddComponent<Image>();
+            shadeImg.color = new Color(0.04f, 0.04f, 0.06f, 0.62f);
+            shadeImg.raycastTarget = false;
+
+            // ---- Splash
+            var splash = Stretch(panel, "Splash");
+            var band = Rect(splash, "BottomBand", Vector2.zero, Vector2.zero, Vector2.zero);
+            band.anchorMin = Vector2.zero; band.anchorMax = new Vector2(1f, 0f); band.pivot = new Vector2(0.5f, 0f);
+            band.offsetMin = Vector2.zero; band.offsetMax = new Vector2(0f, 230f);
+            var bandImg = band.gameObject.AddComponent<Image>();
+            bandImg.color = new Color(0f, 0f, 0f, 0.5f);
+            bandImg.raycastTarget = false;
+            var title = Text(splash, "Title", "DELIVERY DRIVER", 120, TextAlignmentOptions.Center, Ink, new Vector2(0.5f, 1f), new Vector2(0, -60), new Vector2(1800, 140));
+            title.fontStyle = FontStyles.Bold; Shadow(title);
+            var sub = Text(splash, "Subtitle", "S I M U L A T O R", 46, TextAlignmentOptions.Center, Accent, new Vector2(0.5f, 1f), new Vector2(0, -195), new Vector2(1700, 60));
+            sub.fontStyle = FontStyles.Bold; Shadow(sub);
+            var press = Text(splash, "PressEnter", "Press Enter to continue", 50, TextAlignmentOptions.Center, Ink, new Vector2(0.5f, 0f), new Vector2(0, 95), new Vector2(1400, 70));
+            press.fontStyle = FontStyles.Bold; Shadow(press);
+
+            // ---- Home: Play / Shop / Settings
+            var home = Stretch(panel, "Home");
+            var hTitle = Text(home, "Title", "DELIVERY DRIVER", 84, TextAlignmentOptions.Left, Ink, new Vector2(0f, 1f), new Vector2(110, -80), new Vector2(900, 100));
+            hTitle.fontStyle = FontStyles.Bold; Shadow(hTitle);
+            Text(home, "Subtitle", "S I M U L A T O R", 34, TextAlignmentOptions.Left, Accent, new Vector2(0f, 1f), new Vector2(114, -180), new Vector2(900, 46)).fontStyle = FontStyles.Bold;
+            var play = Button(home, "PlayButton", "PLAY", left, new Vector2(110, 110), new Vector2(520, 110), 54, Accent, dark: true);
+            var shopB = Button(home, "ShopButton", "SHOP", left, new Vector2(110, -20), new Vector2(520, 90), 40, ButtonGrey);
+            var settingsB = Button(home, "SettingsButton", "SETTINGS", left, new Vector2(110, -130), new Vector2(520, 90), 40, ButtonGrey);
+            var records = Text(home, "Records", "", 30, TextAlignmentOptions.TopLeft, Ink, left, new Vector2(114, -290), new Vector2(700, 140));
+            Text(home, "Hint", "Enter  play      Esc  back", 22, TextAlignmentOptions.Left, Muted, new Vector2(0f, 0f), new Vector2(114, 50), new Vector2(800, 34));
+
+            // ---- Level select
+            var levels = Stretch(panel, "Levels");
+            Text(levels, "Header", "SELECT LEVEL", 64, TextAlignmentOptions.Left, Ink, new Vector2(0f, 1f), new Vector2(110, -80), new Vector2(900, 80)).fontStyle = FontStyles.Bold;
+            var count = Text(levels, "Count", "", 30, TextAlignmentOptions.Left, Accent, left, new Vector2(114, 300), new Vector2(700, 40));
+            count.fontStyle = FontStyles.Bold;
+            var prev = Button(levels, "PrevButton", "<", left, new Vector2(110, 215), new Vector2(76, 96), 54, ButtonGrey);
+            var name = Text(levels, "Name", "", 58, TextAlignmentOptions.Center, Ink, left, new Vector2(196, 215), new Vector2(560, 96));
+            name.fontStyle = FontStyles.Bold;
+            name.textWrappingMode = TextWrappingModes.NoWrap;
+            name.overflowMode = TextOverflowModes.Ellipsis;
+            name.enableAutoSizing = true; name.fontSizeMin = 30; name.fontSizeMax = 58;
+            var next = Button(levels, "NextButton", ">", left, new Vector2(766, 215), new Vector2(76, 96), 54, ButtonGrey);
+            var subtitle = Text(levels, "Subtitle", "", 32, TextAlignmentOptions.Center, Muted, left, new Vector2(110, 130), new Vector2(732, 44));
+            subtitle.fontStyle = FontStyles.Italic;
+            var mech = Text(levels, "Mechanic", "", 34, TextAlignmentOptions.Left, Accent, left, new Vector2(114, 60), new Vector2(732, 46));
+            mech.fontStyle = FontStyles.Bold;
+            var desc = Text(levels, "Description", "", 26, TextAlignmentOptions.TopLeft, Ink, left, new Vector2(114, -40), new Vector2(728, 150));
+            var go = Button(levels, "GoButton", "PLAY  (Enter)", left, new Vector2(110, -200), new Vector2(520, 104), 46, Accent, dark: true);
+            var back = Button(levels, "BackButton", "Back  (Esc)", left, new Vector2(110, -320), new Vector2(300, 66), 28, ButtonGrey);
+            Text(levels, "Hint", "A / D, arrows or mouse wheel  scroll levels", 22, TextAlignmentOptions.Left, Muted, new Vector2(0f, 0f), new Vector2(114, 50), new Vector2(800, 34));
+
+            home.gameObject.SetActive(false);
+            levels.gameObject.SetActive(false);
+            shade.gameObject.SetActive(false);
 
             Set(comp, "flow", flow);
+            Set(comp, "run", flow.GetComponent<DevRunManager>());
             Set(comp, "shop", shop);
             Set(comp, "settings", settings);
-            Set(comp, "howToPlay", howTo);
-            Set(comp, "howToPlayButton", howToB);
             Set(comp, "panel", panel.gameObject);
-            Set(comp, "content", content.gameObject);
+            Set(comp, "splash", splash.gameObject);
+            Set(comp, "pressEnter", press);
+            Set(comp, "home", home.gameObject);
+            Set(comp, "levels", levels.gameObject);
+            Set(comp, "sideShade", shade.gameObject);
             Set(comp, "recordsText", records);
-            Set(comp, "startButton", start);
+            Set(comp, "playButton", play);
             Set(comp, "shopButton", shopB);
             Set(comp, "settingsButton", settingsB);
-            Set(comp, "quitButton", quit);
+            Set(comp, "levelCountText", count);
+            Set(comp, "levelNameText", name);
+            Set(comp, "levelSubtitleText", subtitle);
+            Set(comp, "levelMechanicText", mech);
+            Set(comp, "levelDescriptionText", desc);
+            Set(comp, "prevButton", prev);
+            Set(comp, "nextButton", next);
+            Set(comp, "goButton", go);
+            Set(comp, "levelsBackButton", back);
         }
 
         // ------------------------------------------------------------------ uGUI helpers
+
+        /// <summary>
+        /// The first-shift beginner tutorial (TutorialCoach): a dark panel low in the middle of the screen with the
+        /// step's title, what to press, and "Tutorial 3/9 [Tab] skip". Hidden until the first shift starts.
+        /// </summary>
+        private static void BuildTutorial(Transform hudRoot, GameFlow flow)
+        {
+            var holder = Stretch(hudRoot, "Tutorial");
+            var comp = holder.gameObject.AddComponent<TutorialCoach>();
+            var panel = Rect(holder, "Panel", new Vector2(0.5f, 0.2f), Vector2.zero, new Vector2(1180, 230));
+            var bg = panel.gameObject.AddComponent<Image>();
+            bg.color = new Color(0.05f, 0.06f, 0.09f, 0.78f);
+            bg.raycastTarget = false;
+            var group = panel.gameObject.AddComponent<CanvasGroup>();
+            group.blocksRaycasts = false;
+            var stripe = Rect(panel, "Stripe", new Vector2(0.5f, 1f), Vector2.zero, new Vector2(1180, 6));
+            var stripeImg = stripe.gameObject.AddComponent<Image>();
+            stripeImg.color = Accent;
+            stripeImg.raycastTarget = false;
+
+            var title = Text(panel, "Title", "", 44, TextAlignmentOptions.Top, Accent, new Vector2(0.5f, 1f), new Vector2(0, -20), new Vector2(1120, 56));
+            title.fontStyle = FontStyles.Bold;
+            var body = Text(panel, "Body", "", 27, TextAlignmentOptions.Top, Ink, new Vector2(0.5f, 1f), new Vector2(0, -82), new Vector2(1100, 110));
+            var step = Text(panel, "Step", "", 20, TextAlignmentOptions.Bottom, Ink, new Vector2(0.5f, 0f), new Vector2(0, 12), new Vector2(1120, 28));
+            foreach (var t in new[] { title, body, step }) Shadow(t);
+            panel.gameObject.SetActive(false);
+
+            Set(comp, "flow", flow);
+            Set(comp, "panel", panel.gameObject);
+            Set(comp, "titleText", title);
+            Set(comp, "bodyText", body);
+            Set(comp, "stepText", step);
+            Set(comp, "group", group);
+        }
+
+        private const string IconDir = Root + "/Art/UI/Icons";
+
+        /// <summary>Art/UI/Icons/{name}.png as a UI sprite (switches its import to Sprite the first time), or null.</summary>
+        private static Sprite IconSprite(string name)
+        {
+            string path = $"{IconDir}/{name}.png";
+            if (!(AssetImporter.GetAtPath(path) is TextureImporter ti)) return null;
+            if (ti.textureType != TextureImporterType.Sprite || ti.spriteImportMode != SpriteImportMode.Single || !ti.alphaIsTransparency)
+            {
+                ti.textureType = TextureImporterType.Sprite;
+                ti.spriteImportMode = SpriteImportMode.Single;
+                ti.alphaIsTransparency = true;
+                ti.mipmapEnabled = true;
+                ti.SaveAndReimport();
+            }
+            return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+        }
+
+        /// <summary>Badge colours per PowerUpType (enum order): car, shield, magnet, drone, double tips.</summary>
+        private static readonly Color[] PowerUpTints =
+        {
+            new Color(0.85f, 0.32f, 0.18f), new Color(0.3f, 0.52f, 0.9f), new Color(0.72f, 0.28f, 0.78f),
+            new Color(0.2f, 0.7f, 0.75f), new Color(0.3f, 0.72f, 0.32f),
+        };
+
+        /// <summary>
+        /// The power-up icon row (RunHUD.UpdatePowerUpIcons lays it out): per PowerUpType a tinted badge, its icon
+        /// (Art/UI/Icons/Icon_{type}.png, rendered by Tools/render_icons.py), a ring that empties radially with the
+        /// time left, and the seconds under it. False (nothing built) if the icons aren't in the project.
+        /// </summary>
+        private static bool BuildPowerUpIcons(Transform hudRoot, RunHUD comp)
+        {
+            Sprite badge = IconSprite("Icon_Badge"), ring = IconSprite("Icon_Ring");
+            if (badge == null || ring == null) return false;
+            const float size = 92f;
+            var row = Rect(hudRoot, "PowerUpIcons", new Vector2(1, 1), new Vector2(-36, -184), new Vector2(size, size + 30f));
+            var slots = new RectTransform[PowerUpManager.Count];
+            var rings = new Image[PowerUpManager.Count];
+            var times = new TMP_Text[PowerUpManager.Count];
+            for (int i = 0; i < PowerUpManager.Count; i++)
+            {
+                var type = (PowerUpType)i;
+                var slot = Rect(row, "Slot_" + type, new Vector2(1, 1), Vector2.zero, new Vector2(size, size + 30f));
+                slot.gameObject.AddComponent<CanvasGroup>().blocksRaycasts = false;
+
+                Image Layer(string name, Sprite s, Color c, float inset)
+                {
+                    var rt = Rect(slot, name, new Vector2(0.5f, 1f), new Vector2(0f, -inset), new Vector2(size - inset * 2f, size - inset * 2f));
+                    var img = rt.gameObject.AddComponent<Image>();
+                    img.sprite = s; img.color = c; img.raycastTarget = false; img.preserveAspect = true;
+                    return img;
+                }
+                Layer("Badge", badge, PowerUpTints[i % PowerUpTints.Length] * 0.6f + new Color(0f, 0f, 0f, 0.4f), 0f);
+                Layer("RingBack", ring, new Color(1f, 1f, 1f, 0.22f), 0f);   // The empty part of the ring.
+                var fill = Layer("Ring", ring, Color.white, 0f);
+                fill.type = Image.Type.Filled;
+                fill.fillMethod = Image.FillMethod.Radial360;
+                fill.fillOrigin = (int)Image.Origin360.Top;
+                fill.fillClockwise = false;   // Empties clockwise from the top, like a clock running down.
+                fill.fillAmount = 1f;
+                var icon = IconSprite("Icon_" + type);
+                if (icon != null) Layer("Icon", icon, Color.white, size * 0.16f);
+                else Text(slot, "Letter", PowerUpManager.DisplayName(type).Substring(0, 1), 44, TextAlignmentOptions.Center, Ink,
+                    new Vector2(0.5f, 1f), new Vector2(0f, -size * 0.5f + 26f), new Vector2(size, 52f));
+                var t = Text(slot, "Time", "", 24, TextAlignmentOptions.Top, Ink, new Vector2(0.5f, 0f), new Vector2(0f, 2f), new Vector2(size, 30f));
+                t.fontStyle = FontStyles.Bold;
+                Shadow(t);
+                slot.gameObject.SetActive(false);
+                slots[i] = slot; rings[i] = fill; times[i] = t;
+            }
+            var so = new SerializedObject(comp);
+            so.FindProperty("powerUpRow").objectReferenceValue = row;
+            void Fill<T>(string prop, T[] items) where T : Object
+            {
+                var p = so.FindProperty(prop);
+                p.arraySize = items.Length;
+                for (int k = 0; k < items.Length; k++) p.GetArrayElementAtIndex(k).objectReferenceValue = items[k];
+            }
+            Fill("powerUpSlots", slots);
+            Fill("powerUpRings", rings);
+            Fill("powerUpTimes", times);
+            so.ApplyModifiedPropertiesWithoutUndo();
+            return true;
+        }
 
         private static RectTransform Rect(Transform parent, string name, Vector2 anchor, Vector2 pos, Vector2 size)
         {
