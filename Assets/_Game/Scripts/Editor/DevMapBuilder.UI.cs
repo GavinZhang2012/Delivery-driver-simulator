@@ -373,20 +373,86 @@ namespace DeliveryDriver.EditorTools
             shadeImg.color = new Color(0.04f, 0.04f, 0.06f, 0.62f);
             shadeImg.raycastTarget = false;
 
-            // ---- Splash
+            // ---- Splash: the 3D street and the courier (front view, breathing) framed by a vignette, the logo up top
+            // on a soft dark fade, the Enter prompt on another at the bottom. Art from Tools/render_logo.py; plain
+            // text where it's missing. TitleOverlay animates it (fade in, logo drop, key taps, camera drift).
             var splash = Stretch(panel, "Splash");
-            var band = Rect(splash, "BottomBand", Vector2.zero, Vector2.zero, Vector2.zero);
-            band.anchorMin = Vector2.zero; band.anchorMax = new Vector2(1f, 0f); band.pivot = new Vector2(0.5f, 0f);
-            band.offsetMin = Vector2.zero; band.offsetMax = new Vector2(0f, 230f);
-            var bandImg = band.gameObject.AddComponent<Image>();
-            bandImg.color = new Color(0f, 0f, 0f, 0.5f);
-            bandImg.raycastTarget = false;
-            var title = Text(splash, "Title", "DELIVERY DRIVER", 120, TextAlignmentOptions.Center, Ink, new Vector2(0.5f, 1f), new Vector2(0, -60), new Vector2(1800, 140));
-            title.fontStyle = FontStyles.Bold; Shadow(title);
-            var sub = Text(splash, "Subtitle", "S I M U L A T O R", 46, TextAlignmentOptions.Center, Accent, new Vector2(0.5f, 1f), new Vector2(0, -195), new Vector2(1700, 60));
-            sub.fontStyle = FontStyles.Bold; Shadow(sub);
-            var press = Text(splash, "PressEnter", "Press Enter to continue", 50, TextAlignmentOptions.Center, Ink, new Vector2(0.5f, 0f), new Vector2(0, 95), new Vector2(1400, 70));
+            Sprite logoArt = IconSpriteAt(UiArtDir, "Logo"), vignette = IconSpriteAt(UiArtDir, "Vignette"),
+                   fade = IconSpriteAt(UiArtDir, "Fade"), keyCap = IconSpriteAt(UiArtDir, "KeyCap");
+            Image FullImage(Transform parent, string n, Sprite sp, Color c)
+            {
+                var rt = Stretch(parent, n);
+                var img = rt.gameObject.AddComponent<Image>();
+                img.sprite = sp; img.color = c; img.raycastTarget = false;
+                return img;
+            }
+            Image Band(string n, bool top, float height, float alpha)
+            {
+                // Fade.png is opaque at its bottom: the bottom band as is, the top one turned round (opaque at the top).
+                var rt = Rect(splash, n, Vector2.zero, Vector2.zero, Vector2.zero);
+                rt.anchorMin = new Vector2(0f, top ? 1f : 0f); rt.anchorMax = new Vector2(1f, top ? 1f : 0f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.offsetMin = new Vector2(0f, top ? -height : 0f); rt.offsetMax = new Vector2(0f, top ? 0f : height);
+                if (top) rt.localRotation = Quaternion.Euler(0f, 0f, 180f);
+                var img = rt.gameObject.AddComponent<Image>();
+                img.sprite = fade; img.color = new Color(0f, 0f, 0f, fade != null ? alpha : alpha * 0.6f); img.raycastTarget = false;
+                return img;
+            }
+            if (vignette != null) FullImage(splash, "Vignette", vignette, new Color(0f, 0f, 0f, 0.85f));
+            Band("TopFade", true, 470f, 0.75f);
+            Band("BottomFade", false, 330f, 0.85f);
+
+            RectTransform logoRt;
+            CanvasGroup tagGroup;
+            if (logoArt != null)
+            {
+                float w = 1000f, h = w * logoArt.rect.height / logoArt.rect.width;
+                logoRt = Rect(splash, "Logo", new Vector2(0.5f, 1f), new Vector2(0, -28), new Vector2(w, h));
+                var li = logoRt.gameObject.AddComponent<Image>();
+                li.sprite = logoArt; li.preserveAspect = true; li.raycastTarget = false;
+                // SIMULATOR tight under the logo; the tagline low, above the Enter prompt (clear of the courier).
+                var tag = Stretch(splash, "Tagline");
+                tagGroup = tag.gameObject.AddComponent<CanvasGroup>();
+                tagGroup.blocksRaycasts = false;
+                var sub = Text(tag, "Subtitle", "S I M U L A T O R", 34, TextAlignmentOptions.Top, Accent, new Vector2(0.5f, 1f), new Vector2(60, -28 - h + 6), new Vector2(1000, 46));
+                sub.fontStyle = FontStyles.Bold; Shadow(sub);
+                var line = Text(tag, "Line", "Every package. Every porch. No excuses.", 28, TextAlignmentOptions.Center, Ink, new Vector2(0.5f, 0f), new Vector2(0, 196), new Vector2(1600, 40));
+                line.fontStyle = FontStyles.Italic; Shadow(line);
+            }
+            else
+            {
+                var title = Text(splash, "Title", "DELIVERY DRIVER", 120, TextAlignmentOptions.Center, Ink, new Vector2(0.5f, 1f), new Vector2(0, -60), new Vector2(1800, 140));
+                title.fontStyle = FontStyles.Bold; Shadow(title);
+                logoRt = title.rectTransform;
+                var tag = Rect(splash, "Tagline", new Vector2(0.5f, 1f), new Vector2(0, -195), new Vector2(1700, 60));
+                tagGroup = tag.gameObject.AddComponent<CanvasGroup>();
+                var sub = Text(tag, "Subtitle", "S I M U L A T O R", 46, TextAlignmentOptions.Center, Accent, new Vector2(0.5f, 1f), Vector2.zero, new Vector2(1700, 60));
+                sub.fontStyle = FontStyles.Bold; Shadow(sub);
+            }
+
+            // Bottom: [ENTER] to start your shift, and the best shift under it.
+            var promptRt = Rect(splash, "Prompt", new Vector2(0.5f, 0f), new Vector2(0, 72), new Vector2(720, 110));
+            var promptGroup = promptRt.gameObject.AddComponent<CanvasGroup>();
+            promptGroup.blocksRaycasts = false;
+            RectTransform keyRt = null;
+            float textX = 0f;
+            if (keyCap != null)
+            {
+                keyRt = Rect(promptRt, "Key", new Vector2(0f, 0.5f), new Vector2(0, 0), new Vector2(176, 110));
+                var ki = keyRt.gameObject.AddComponent<Image>();
+                ki.sprite = keyCap; ki.color = new Color(0.97f, 0.95f, 0.9f); ki.raycastTarget = false;
+                var kt = Text(keyRt, "Label", "ENTER", 34, TextAlignmentOptions.Center, new Color(0.15f, 0.12f, 0.1f), new Vector2(0.5f, 0.5f), new Vector2(0, 8), new Vector2(170, 60));
+                kt.fontStyle = FontStyles.Bold;
+                textX = 200f;
+            }
+            var press = Text(promptRt, "PressEnter", keyCap != null ? "to start your shift" : "Press Enter to start your shift", 46,
+                keyCap != null ? TextAlignmentOptions.Left : TextAlignmentOptions.Center, Ink,
+                new Vector2(0f, 0.5f), new Vector2(textX, 0), new Vector2(720 - textX, 80));
             press.fontStyle = FontStyles.Bold; Shadow(press);
+            var splashRecords = Text(splash, "Records", "", 24, TextAlignmentOptions.Center, Muted, new Vector2(0.5f, 0f), new Vector2(0, 26), new Vector2(1200, 34));
+            Shadow(splashRecords);
+            var cover = FullImage(holder, "FadeCover", null, Color.black);   // Over everything; TitleOverlay fades it out.
+            cover.gameObject.SetActive(false);
 
             // ---- Home: Play / Shop / Settings
             var home = Stretch(panel, "Home");
@@ -431,6 +497,12 @@ namespace DeliveryDriver.EditorTools
             Set(comp, "panel", panel.gameObject);
             Set(comp, "splash", splash.gameObject);
             Set(comp, "pressEnter", press);
+            Set(comp, "logo", logoRt);
+            Set(comp, "splashTagline", tagGroup);
+            Set(comp, "prompt", promptGroup);
+            if (keyRt != null) Set(comp, "promptKey", keyRt);
+            Set(comp, "splashRecords", splashRecords);
+            Set(comp, "fadeCover", cover);
             Set(comp, "home", home.gameObject);
             Set(comp, "levels", levels.gameObject);
             Set(comp, "sideShade", shade.gameObject);
@@ -486,11 +558,15 @@ namespace DeliveryDriver.EditorTools
         }
 
         private const string IconDir = Root + "/Art/UI/Icons";
+        private const string UiArtDir = Root + "/Art/UI";
 
         /// <summary>Art/UI/Icons/{name}.png as a UI sprite (switches its import to Sprite the first time), or null.</summary>
-        private static Sprite IconSprite(string name)
+        private static Sprite IconSprite(string name) => IconSpriteAt(IconDir, name);
+
+        /// <summary>{dir}/{name}.png as a UI sprite (switches its import to Sprite the first time), or null.</summary>
+        private static Sprite IconSpriteAt(string dir, string name)
         {
-            string path = $"{IconDir}/{name}.png";
+            string path = $"{dir}/{name}.png";
             if (!(AssetImporter.GetAtPath(path) is TextureImporter ti)) return null;
             if (ti.textureType != TextureImporterType.Sprite || ti.spriteImportMode != SpriteImportMode.Single || !ti.alphaIsTransparency)
             {

@@ -10,7 +10,8 @@ namespace DeliveryDriver.UI
     /// <summary>
     /// The main menu, over the frozen street (GameFlow holds Time.timeScale at 0 while it's up):
     ///
-    ///   Splash   the courier, seen from the front, breathing (Idle clip); "Press Enter to continue"
+    ///   Splash   the courier, seen from the front, breathing (Idle clip), under the logo; the camera drifts
+    ///            round him. On launch it fades in from black and the logo drops in; "[ENTER] to start your shift"
     ///   Home     Play / Shop / Settings, records and wallet (the courier moves to the right of the screen)
     ///   Levels   scroll through the maps (A / D, arrows, mouse wheel, the arrow buttons): the street behind
     ///            the menu turns into that map; Enter / Play picks it
@@ -34,6 +35,20 @@ namespace DeliveryDriver.UI
         [SerializeField] private GameObject panel;
         [SerializeField] private GameObject splash;
         [SerializeField] private TMP_Text pressEnter;
+
+        [Header("Splash look")]
+        [Tooltip("The logo image: drops in on launch, then bobs gently.")]
+        [SerializeField] private RectTransform logo;
+        [Tooltip("Subtitle + tagline under the logo: fade in after it lands.")]
+        [SerializeField] private CanvasGroup splashTagline;
+        [Tooltip("The Enter key + \"to start your shift\": fades in last; the key taps itself now and then.")]
+        [SerializeField] private CanvasGroup prompt;
+        [SerializeField] private RectTransform promptKey;
+        [SerializeField] private TMP_Text splashRecords;
+        [Tooltip("Full-screen black: fades out when the game opens.")]
+        [SerializeField] private Image fadeCover;
+        [Tooltip("The camera drifts side to side round the courier on the splash (metres).")]
+        [SerializeField] private float splashDrift = 0.22f;
         [SerializeField] private GameObject home;
         [SerializeField] private GameObject levels;
         [Tooltip("The dark band behind Home / Levels (hidden on the splash and during the intro).")]
@@ -79,6 +94,10 @@ namespace DeliveryDriver.UI
         private int level;
         private float shiftVel;
         private Coroutine intro;
+        private float splashStart;
+        private Vector2 logoBase, keyBase;
+        private bool basesRead;
+        private bool launched;   // The fade from black plays once per launch.
 
         public bool IsShowing => panel != null && panel.activeSelf;
 
@@ -140,7 +159,8 @@ namespace DeliveryDriver.UI
         private void Go(MenuScreen next)
         {
             screen = next;
-            if (next == MenuScreen.Splash) splashSeen = true;
+            if (next == MenuScreen.Splash) { splashSeen = true; BeginSplash(); }
+            else if (fadeCover != null) fadeCover.gameObject.SetActive(false);   // Skipped the fade-in: no half-black screen.
             if (panel != null) panel.SetActive(next != MenuScreen.Hidden);
             if (splash != null) splash.SetActive(next == MenuScreen.Splash);
             if (home != null) home.SetActive(next == MenuScreen.Home);
@@ -229,12 +249,14 @@ namespace DeliveryDriver.UI
             if (screen == MenuScreen.Hidden) return;
 
             // The courier slides to the right while a menu is up, back to the centre otherwise.
+            if (screen == MenuScreen.Splash) AnimateSplash();
             if (cam != null)
             {
-                float want = screen == MenuScreen.Home || screen == MenuScreen.Levels ? menuShift : 0f;
+                float want = screen == MenuScreen.Home || screen == MenuScreen.Levels ? menuShift
+                    : screen == MenuScreen.Splash ? splashDrift * Mathf.Sin((Time.unscaledTime - splashStart) * 0.45f) : 0f;
                 cam.ShowcaseShift = Mathf.SmoothDamp(cam.ShowcaseShift, want, ref shiftVel, shiftTime, Mathf.Infinity, Time.unscaledDeltaTime);
             }
-            if (pressEnter != null && screen == MenuScreen.Splash)
+            if (pressEnter != null && screen == MenuScreen.Splash && prompt == null)
             {
                 var c = pressEnter.color;
                 c.a = 0.35f + 0.65f * (0.5f + 0.5f * Mathf.Cos(Time.unscaledTime * 3.2f));
@@ -259,6 +281,75 @@ namespace DeliveryDriver.UI
                     else if (enter) StartIntro();
                     else if (back) Go(MenuScreen.Home);
                     break;
+            }
+        }
+
+        // ------------------------------------------------------------------ splash animation
+
+        private void BeginSplash()
+        {
+            if (!basesRead)
+            {
+                basesRead = true;
+                if (logo != null) logoBase = logo.anchoredPosition;
+                if (promptKey != null) keyBase = promptKey.anchoredPosition;
+            }
+            splashStart = Time.unscaledTime;
+            if (fadeCover != null)
+            {
+                fadeCover.gameObject.SetActive(!launched);
+                fadeCover.color = new Color(0f, 0f, 0f, launched ? 0f : 1f);
+            }
+            launched = true;
+            if (splashRecords != null)
+            {
+                float d = SaveManager.BestDistance;
+                int t = SaveManager.BestTips;
+                splashRecords.text = d <= 0f && t <= 0 ? "" : $"Best shift   {d:N0} m    |    ${t:N0} in tips";
+            }
+            AnimateSplash();
+        }
+
+        private static float EaseOutBack(float x)
+        {
+            const float c1 = 1.70158f, c3 = c1 + 1f;
+            x = Mathf.Clamp01(x) - 1f;
+            return 1f + c3 * x * x * x + c1 * x * x;
+        }
+
+        /// <summary>
+        /// Launch: black fades away (0.9 s), the logo drops in with a little overshoot, the tagline then the prompt fade
+        /// in. After that: the logo bobs, the Enter key taps itself every couple of seconds, the camera drifts.
+        /// </summary>
+        private void AnimateSplash()
+        {
+            float t = Time.unscaledTime - splashStart;
+            if (fadeCover != null && fadeCover.gameObject.activeSelf)
+            {
+                float a = 1f - Mathf.Clamp01(t / 0.9f);
+                fadeCover.color = new Color(0f, 0f, 0f, a);
+                if (a <= 0f) fadeCover.gameObject.SetActive(false);
+            }
+            if (logo != null)
+            {
+                float drop = EaseOutBack((t - 0.2f) / 0.75f);
+                float bob = Mathf.Sin(t * 1.6f) * 6f * Mathf.Clamp01(t - 1f);
+                logo.anchoredPosition = logoBase + new Vector2(0f, (1f - drop) * 320f + bob);
+                logo.localScale = Vector3.one * (1f + 0.012f * Mathf.Sin(t * 1.1f) * Mathf.Clamp01(t - 1f));
+                logo.localRotation = Quaternion.Euler(0f, 0f, (1f - drop) * 6f);
+            }
+            if (splashTagline != null) splashTagline.alpha = Mathf.SmoothStep(0f, 1f, (t - 0.8f) / 0.5f);
+            if (prompt != null)
+            {
+                prompt.alpha = Mathf.SmoothStep(0f, 1f, (t - 1.15f) / 0.5f) * (0.78f + 0.22f * Mathf.Cos(t * 3f));
+            }
+            if (promptKey != null)
+            {
+                // A tap: the key dips and squashes for a moment, every 1.8 s.
+                float cyc = Mathf.Repeat(t - 1.6f, 1.8f);
+                float press = t > 1.6f && cyc < 0.22f ? Mathf.Sin(cyc / 0.22f * Mathf.PI) : 0f;
+                promptKey.anchoredPosition = keyBase + new Vector2(0f, -6f * press);
+                promptKey.localScale = new Vector3(1f + 0.04f * press, 1f - 0.1f * press, 1f);
             }
         }
 

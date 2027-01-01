@@ -832,6 +832,66 @@ def tidy_weights(mesh, arm, H):
     print(f"GEAR tidy: {n_fing} finger verts -> hand, {n_collar} collar verts off the head, {n_bag} backpack verts -> upper chest")
 
 
+def cap_slits(bm, cls, ripped, uv=None):
+    """
+    After the rip, each side of a slit is an open edge chain: seen through when the arm swings away (the torso was
+    never modelled under the fused arm). Close each side with a fan of triangles to a new centre vertex sunk a
+    little into its own side (body caps into the body, arm caps into the arm), UVs from the chain's average.
+    Returns the number of caps.
+    """
+    import bmesh
+    from mathutils import Vector
+    caps = 0
+    for side in (0, 1):
+        # Boundary edges whose one face is on this side.
+        ok = lambda e: e in ripped and e.is_valid and e.is_boundary and e.link_faces and e.link_faces[0][cls] == side
+        edges = [e for e in ripped if ok(e)]   # Only the rip's own edges: the scan's own openings stay as they are.
+        seen = set()
+        for start in edges:
+            if start in seen: continue
+            # Collect the connected chain of boundary edges on this side.
+            chain, stack = [], [start]
+            while stack:
+                e = stack.pop()
+                if e in seen: continue
+                seen.add(e); chain.append(e)
+                for v in e.verts:
+                    for e2 in v.link_edges:
+                        if e2 not in seen and ok(e2):
+                            stack.append(e2)
+            if len(chain) < 3: continue
+            verts = {v for e in chain for v in e.verts}
+            c = sum((v.co for v in verts), Vector()) / len(verts)
+            n = sum((f.normal for e in chain for f in e.link_faces), Vector())
+            inward = -n.normalized() if n.length > 1e-6 else Vector()
+            span = max((v.co - c).length for v in verts)
+            centre = bm.verts.new(c + inward * span * 0.25)
+            uvs = [l[uv].uv.copy() for e in chain for f in e.link_faces for l in f.loops if l.vert in verts] if uv else []
+            for e in chain:
+                f0 = e.link_faces[0]
+                a, b = e.verts
+                # Wind the triangle opposite to the neighbouring face's use of this edge, so normals agree.
+                loop = next(l for l in f0.loops if l.edge == e)
+                if loop.vert is a: a, b = b, a
+                try:
+                    f = bm.faces.new((a, b, centre))
+                except ValueError:
+                    continue
+                f[cls] = side
+                f.material_index = f0.material_index
+                f.smooth = f0.smooth
+                if uv and uvs:
+                    mid = sum((u for u in uvs), uvs[0] * 0) / len(uvs)
+                    for l in f.loops:
+                        if l.vert is centre: l[uv].uv = mid
+                        else:
+                            near = next((l2[uv].uv for l2 in l.vert.link_loops if l2.face is not f), mid)
+                            l[uv].uv = near
+            caps += 1
+    bm.verts.ensure_lookup_table(); bm.verts.index_update()
+    return caps
+
+
 def separate_arms(mesh, arm, H):
     """
     For scans whose arms hang against the body (arms-down rest pose, weights already copied):
@@ -858,6 +918,7 @@ def separate_arms(mesh, arm, H):
     torso = list(zip(spine[:-1], spine[1:]))
     legs = [(B(sd + "UpLeg").head_local, B(sd + "Leg").head_local) for sd in ("Left", "Right")]
     shoulder_z = min(B("LeftArm").head_local.z, B("RightArm").head_local.z) - 0.04 * s
+    armpit_z = shoulder_z - 0.09 * s   # The armpit: where the arm starts touching the body.
     R_ARM, R_TORSO, R_LEG = 0.05 * s, 0.14 * s, 0.09 * s
 
     groups = {vg.index: vg.name.replace("mixamorig:", "") for vg in mesh.vertex_groups}
@@ -880,9 +941,24 @@ def separate_arms(mesh, arm, H):
     for f in bm.faces:
         votes = [arm_side[v.index] for v in f.verts if v.index in arm_side]
         f[cls] = 1 if votes and sum(votes) * 2 > len(votes) else 0
-    seam_edges = [e for e in bm.edges if len(e.link_faces) == 2 and e.link_faces[0][cls] != e.link_faces[1][cls]]
-    if seam_edges: bmesh.ops.split_edges(bm, edges=seam_edges)
+    # Smooth the split: a face whose edge-neighbours mostly disagree with it joins them (a few passes). The raw
+    # per-face vote zig-zags, and every zig is a loose spike of jacket that flaps with the arm.
+    for _ in range(4):
+        flips = []
+        for f in bm.faces:
+            if min(v.co.z for v in f.verts) > shoulder_z: continue
+            nb = [g[cls] for e in f.edges for g in e.link_faces if g is not f]
+            if len(nb) >= 2 and sum(1 for c in nb if c != f[cls]) * 3 >= len(nb) * 2:
+                flips.append(f)
+        if not flips: break
+        for f in flips: f[cls] = 1 - f[cls]
+    # Only BELOW THE ARMPIT, where the scan fused arm and body: above it (the shoulder cap) arm and body stay one
+    # skin, so the deltoid doesn't tear open into flaps when the arm moves.
+    seam_edges = [e for e in bm.edges if len(e.link_faces) == 2 and e.link_faces[0][cls] != e.link_faces[1][cls]
+                  and max(v.co.z for v in e.verts) < armpit_z]
+    ripped = set(bmesh.ops.split_edges(bm, edges=seam_edges)["edges"]) if seam_edges else set()
     bm.verts.ensure_lookup_table()
+    capped = cap_slits(bm, cls, ripped, uv=bm.loops.layers.uv.active)
     below = {v.index for v in bm.verts if v.co.z <= shoulder_z}
     arm_side = {}
     for v in bm.verts:
@@ -894,6 +970,7 @@ def separate_arms(mesh, arm, H):
     stripped = 0
     for v in mesh.data.vertices:
         if v.index not in arm_side: continue
+        if v.co.z >= armpit_z and v.groups: continue   # Shoulder cap: one skin, keep its blended weights.
         on_arm = arm_side[v.index]
         for g in list(v.groups):
             n = groups[g.group]
@@ -910,7 +987,8 @@ def separate_arms(mesh, arm, H):
                 n = "Spine" if p.z > B("Hips").head_local.z + 0.08 * s else ("LeftUpLeg" if p.x > 0 else "RightUpLeg")
             vg = mesh.vertex_groups.get("mixamorig:" + n) or mesh.vertex_groups.new(name="mixamorig:" + n)
             vg.add([v.index], 1.0, "REPLACE")
-    print(f"GEAR arms: {sum(arm_side.values())} arm verts, {stripped} weights stripped, {seam} edges ripped (no faces cut)")
+    print(f"GEAR arms: {sum(arm_side.values())} arm verts, {stripped} weights stripped, {seam} edges ripped below the armpit, "
+          f"{capped} slit caps")
 
 
 def rig():
